@@ -1,57 +1,18 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 import type { PageTheme } from "../shared/messages";
+import { syntaxColors, type SyntaxRole } from "../shared/syntax";
+import { syntaxRoles } from "../syntax/roles";
 
-// Paseo does not tell plugins its syntax colors. These are GitHub's, which it uses by default.
-const lightColors = {
-  keyword: "#cf222e",
-  comment: "#6e7781",
-  string: "#0a3069",
-  constant: "#0550ae",
-  function: "#8250df",
-  type: "#953800",
-  tag: "#116329",
-  match: "#ffdf5d66",
-  currentMatch: "#ffb02ecc",
-};
-const darkColors: typeof lightColors = {
-  keyword: "#ff7b72",
-  comment: "#8b949e",
-  string: "#a5d6ff",
-  constant: "#79c0ff",
-  function: "#d2a8ff",
-  type: "#ffa657",
-  tag: "#7ee787",
-  match: "#e3b34140",
-  currentMatch: "#b8780099",
+/** Some syntax colors can hardly be read on the background of the current match. */
+const matchColors = {
+  light: { match: "#ffdf5d66", current: "#ffb02ecc", currentText: "#000000" },
+  dark: { match: "#e3b34140", current: "#b8780099", currentText: "#ffffff" },
 };
 
-function highlightStyle(colors: typeof lightColors) {
-  return HighlightStyle.define([
-    { tag: tags.keyword, color: colors.keyword },
-    { tag: [tags.comment, tags.meta], color: colors.comment },
-    { tag: [tags.string, tags.regexp], color: colors.string },
-    {
-      tag: [
-        tags.literal,
-        tags.atom,
-        tags.null,
-        tags.escape,
-        tags.operator,
-        tags.propertyName,
-        tags.special(tags.bracket),
-      ],
-      color: colors.constant,
-    },
-    {
-      tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName],
-      color: colors.function,
-    },
-    { tag: [tags.typeName, tags.className], color: colors.type },
-    { tag: tags.tagName, color: colors.tag },
-  ]);
+function highlightStyle(colors: Record<SyntaxRole, string>) {
+  return HighlightStyle.define(syntaxRoles.map(({ tag, role }) => ({ tag, color: colors[role] })));
 }
 
 /** Paseo's colors come as any CSS color, so the browser has to resolve them. */
@@ -65,14 +26,14 @@ function isDark(color: string): boolean {
 
 export function editorTheme(theme: PageTheme): Extension {
   const dark = isDark(theme.background);
-  const colors = dark ? darkColors : lightColors;
+  const appearance = dark ? "dark" : "light";
   return [
     EditorView.theme(
       {
         "&": {
           height: "100%",
           backgroundColor: theme.background,
-          color: theme.foreground,
+          color: syntaxColors[appearance].plain,
           fontSize: `${theme.fontSize}px`,
         },
         ".cm-scroller": {
@@ -87,8 +48,11 @@ export function editorTheme(theme: PageTheme): Extension {
           borderRight: `1px solid ${theme.border}`,
         },
         ".cm-revealed": { backgroundColor: theme.highlight },
-        ".cm-match": { backgroundColor: colors.match },
-        ".cm-match-current, .cm-match-current .cm-match": { backgroundColor: colors.currentMatch },
+        ".cm-match": { backgroundColor: matchColors[appearance].match },
+        ".cm-match-current, .cm-match-current .cm-match": {
+          backgroundColor: matchColors[appearance].current,
+        },
+        ".cm-match-current, .cm-match-current *": { color: matchColors[appearance].currentText },
         ".cm-panels": { backgroundColor: theme.background, color: theme.foreground },
         ".cm-panels-top": { borderBottom: `1px solid ${theme.border}` },
         ".cm-bar": {
@@ -136,6 +100,6 @@ export function editorTheme(theme: PageTheme): Extension {
       },
       { dark },
     ),
-    syntaxHighlighting(highlightStyle(colors)),
+    syntaxHighlighting(highlightStyle(syntaxColors[appearance])),
   ];
 }

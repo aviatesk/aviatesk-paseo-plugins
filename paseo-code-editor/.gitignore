@@ -1,2 +1,2 @@
 node_modules/
-client/page.gen.ts
+client/*.gen.ts

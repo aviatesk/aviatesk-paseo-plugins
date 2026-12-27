@@ -6,8 +6,8 @@ import { indentNodeProp, indentUnit, StreamLanguage } from "@codemirror/language
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import type { Extension } from "@codemirror/state";
-import { styleTags, tags } from "@lezer/highlight";
 import { juliaLanguage } from "@plutojl/lang-julia";
+import { juliaCalls } from "../syntax/julia.ts";
 
 interface Language {
   /** Without the dot, in lowercase. */
@@ -31,12 +31,7 @@ export const languages: Language[] = [
 ];
 
 function julia() {
-  // lang-julia 1.2.0 leaves called functions plain: its rule for them names a node it does not have.
-  const calls = styleTags({
-    "CallExpression/Identifier": tags.function(tags.variableName),
-    "CallExpression/FieldExpression/Field/Identifier": tags.function(tags.propertyName),
-  });
   // By convention, what is in a module starts in the module's own column.
   const modules = indentNodeProp.add({ ModuleDefinition: (context) => context.baseIndent });
-  return [juliaLanguage.configure({ props: [calls, modules] }), fourSpaces];
+  return [juliaLanguage.configure({ props: [juliaCalls, modules] }), fourSpaces];
 }
