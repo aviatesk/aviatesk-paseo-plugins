@@ -15,6 +15,16 @@ export interface CodePiece {
   role?: SyntaxRole;
 }
 
+export type Highlight = (code: string) => CodePiece[];
+
+/** A language whose code blocks in the chat the plugin draws. */
+export interface BlockLanguage {
+  /** What a block's fence may say. */
+  names: string[];
+  label: string;
+  loadHighlight: () => Highlight;
+}
+
 // Paseo does not tell plugins its syntax colors. These are those of "One", its default.
 export const syntaxColors: Record<"light" | "dark", Record<SyntaxRole | "plain", string>> = {
   light: {

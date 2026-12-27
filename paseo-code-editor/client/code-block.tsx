@@ -2,50 +2,35 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
-import { type CodePiece, type SyntaxRole, syntaxColors } from "../shared/syntax";
-import { loadJulia } from "./julia.gen";
+import { type BlockLanguage, type SyntaxRole, syntaxColors } from "../shared/syntax";
+import { highlighted } from "./highlight";
 
 const COPIED_MS = 1500;
-const REMEMBERED_BLOCKS = 50;
 
-let julia: ReturnType<typeof loadJulia> | undefined;
-const remembered = new Map<string, CodePiece[]>();
-
-/** Paseo mounts a block again whenever it is scrolled back into view: parse it only once. */
-function highlighted(code: string): CodePiece[] {
-  let pieces = remembered.get(code);
-  if (!pieces) {
-    julia ??= loadJulia();
-    pieces = julia.highlightJulia(code);
-  }
-  remembered.delete(code);
-  remembered.set(code, pieces);
-  if (remembered.size > REMEMBERED_BLOCKS) {
-    const [oldest] = remembered.keys();
-    remembered.delete(oldest);
-  }
-  return pieces;
-}
-
-/** The blank lines at the end would run the code when it is pasted into the REPL. */
+/** The blank lines at the end would run the code when it is pasted into a REPL. */
 function withoutBlankEnd(code: string): string {
   return code.replace(/(\r?\n[ \t]*)+$/, "");
 }
 
-interface JuliaBlockProps {
+interface CodeBlockProps {
+  language: BlockLanguage;
   code: string;
   theme: PluginTheme;
 }
 
 /** Looks like Paseo's own code block on the phone, which it takes the place of. */
-export const JuliaBlock = memo(function JuliaBlock({ code: source, theme }: JuliaBlockProps) {
+export const CodeBlock = memo(function CodeBlock({
+  language,
+  code: source,
+  theme,
+}: CodeBlockProps) {
   const code = withoutBlankEnd(source);
   const styles = useMemo(() => blockStyles(theme), [theme]);
-  const pieces = useMemo(() => highlighted(code), [code]);
+  const pieces = useMemo(() => highlighted(language, code), [language, code]);
   return (
     <View style={styles.block}>
       <View style={styles.header}>
-        <Text style={styles.language}>Julia</Text>
+        <Text style={styles.language}>{language.label}</Text>
         <CopyButton code={code} color={theme.colors.foreground} size={styles.iconSize} />
       </View>
       <View style={styles.divider} />

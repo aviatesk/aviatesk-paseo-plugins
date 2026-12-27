@@ -1,9 +1,10 @@
 // Packs what comes from npm into modules for the client, since Paseo builds the plugin from its
-// folder alone: the editor's page, and the grammar for the code blocks in the chat.
+// folder alone: the editor's page, and the grammars for the code blocks in the chat.
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { languages } from "../page/languages.ts";
+import { blockLanguages } from "../syntax/block-languages.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -43,18 +44,27 @@ export const extensions = ${JSON.stringify(extensions)};
   );
 }
 
-/** A function around the grammar leaves its setup until the first code block. */
-async function buildJulia() {
-  const script = await pack("syntax/highlight-julia.ts", { target: "es2020", globalName: "julia" });
+/** A function around each grammar leaves its setup until the first code block in the language. */
+async function buildBlockLanguages() {
+  const entries = blockLanguages.map(async ({ names, label, grammar }) => {
+    const script = await pack(grammar, { target: "es2020", globalName: "grammar" });
+    return `{
+names: ${JSON.stringify(names)},
+label: ${JSON.stringify(label)},
+loadHighlight() {
+${script}return grammar.highlight;
+},
+},
+`;
+  });
   await writeModule(
-    "julia.gen.ts",
+    "block-languages.gen.ts",
     `// @ts-nocheck
-import type { CodePiece } from "../shared/syntax";
-export function loadJulia(): { highlightJulia(code: string): CodePiece[] } {
-${script}return julia;
-}
+import type { BlockLanguage } from "../shared/syntax";
+export const blockLanguages: BlockLanguage[] = [
+${(await Promise.all(entries)).join("")}];
 `,
   );
 }
 
-await Promise.all([buildPage(), buildJulia()]);
+await Promise.all([buildPage(), buildBlockLanguages()]);
