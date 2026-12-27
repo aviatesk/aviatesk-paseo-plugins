@@ -1,0 +1,8 @@
+{
+  "id": "paseo-code-editor",
+  "name": "Code editor",
+  "description": "Shows code with syntax highlighting, on the phone too",
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}

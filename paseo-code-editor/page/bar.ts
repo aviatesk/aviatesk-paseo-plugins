@@ -1,0 +1,217 @@
+import type { Extension } from "@codemirror/state";
+import {
+  type Command,
+  type EditorView,
+  getPanel,
+  keymap,
+  type Panel,
+  runScopeHandlers,
+  showPanel,
+  type ViewUpdate,
+} from "@codemirror/view";
+import { lineAt, reveal } from "./reveal";
+import { currentMatch, nextMatch, previousMatch, search, searchResults } from "./search";
+
+type Mode = "position" | "search" | "line";
+
+interface Bar extends Panel {
+  open(mode: Mode): void;
+}
+
+/** What the bar holds in one of its modes. */
+interface Content {
+  elements: HTMLElement[];
+  input?: HTMLInputElement;
+  update?(update: ViewUpdate): void;
+}
+
+/** The line above the text: where the cursor is, or a field to search the file or go to a line. */
+export function bar(): Extension {
+  return [
+    searchResults,
+    showPanel.of(createBar),
+    keymap.of([
+      { key: "Mod-f", scope: "editor bar", run: openIn("search") },
+      { key: "Ctrl-g", scope: "editor bar", run: openIn("line") },
+    ]),
+  ];
+}
+
+function openIn(mode: Mode): Command {
+  return (view) => {
+    (getPanel(view, createBar) as Bar).open(mode);
+    return true;
+  };
+}
+
+const contents: Record<Mode, (view: EditorView, open: (mode: Mode) => void) => Content> = {
+  position: positionContent,
+  search: searchContent,
+  line: lineContent,
+};
+
+function createBar(view: EditorView): Bar {
+  const dom = document.createElement("div");
+  dom.className = "cm-bar";
+  let content = positionContent(view, open);
+  dom.append(...content.elements);
+
+  function open(mode: Mode) {
+    const before = content;
+    content = contents[mode](view, open);
+    dom.append(...content.elements);
+    // The keyboard stays when the focus goes straight from one field to the next.
+    content.input?.focus();
+    content.input?.select();
+    for (const element of before.elements) element.remove();
+    if (mode !== "search") search(view, "", 0);
+  }
+
+  // The editor only sees the keys pressed in its text.
+  window.addEventListener("keydown", (event) => {
+    if (view.contentDOM.contains(event.target as Node)) return;
+    if (runScopeHandlers(view, event, "bar")) event.preventDefault();
+  });
+
+  return { dom, top: true, open, update: (update) => content.update?.(update) };
+}
+
+function positionContent(view: EditorView, open: (mode: Mode) => void): Content {
+  const position = label();
+  function update() {
+    const { doc, selection } = view.state;
+    position.textContent = `Ln ${doc.lineAt(selection.main.head).number} / ${doc.lines}`;
+  }
+  update();
+  return {
+    elements: [position, button("Find", icons.search, () => open("search"))],
+    update: ({ docChanged, selectionSet }) => {
+      if (docChanged || selectionSet) update();
+    },
+  };
+}
+
+function searchContent(view: EditorView, open: (mode: Mode) => void): Content {
+  const { start, selected } = startingPoint(view);
+  const input = field("Find", () => search(view, input.value, currentMatch(view.state)?.from ?? start));
+  input.enterKeyHint = "search";
+  // Opened again during a search, it goes on with that one.
+  input.value = selected || view.state.field(searchResults).query;
+  onKeys(input, {
+    Enter: ({ shiftKey }) => (shiftKey ? previousMatch(view) : nextMatch(view)),
+    Escape: () => close(view, open),
+  });
+  const count = label();
+  search(view, input.value, start);
+
+  function update() {
+    const { query, matches } = view.state.field(searchResults);
+    const match = currentMatch(view.state);
+    const position = match ? matches.indexOf(match) + 1 : matches.length === 0 ? 0 : "–";
+    count.textContent = query ? `${position}/${matches.length}` : "";
+  }
+  update();
+  return {
+    elements: [
+      button("Go to line", icons.line, () => open("line")),
+      input,
+      count,
+      button("Previous match", icons.previous, () => previousMatch(view)),
+      button("Next match", icons.next, () => nextMatch(view)),
+      button("Close", icons.close, () => open("position")),
+    ],
+    input,
+    update,
+  };
+}
+
+function lineContent(view: EditorView, open: (mode: Mode) => void): Content {
+  // The number keyboard of the iPhone has no return key, so every digit counts at once.
+  const input = field(`Line 1–${view.state.doc.lines}`, () => {
+    // A Japanese input method may give full-width digits.
+    const number = Number.parseInt(input.value.normalize("NFKC"), 10);
+    if (Number.isNaN(number)) return;
+    const selection = { anchor: lineAt(view.state, number).from };
+    view.dispatch(reveal(view.state, number, number), { selection });
+  });
+  input.inputMode = "numeric";
+  const leave = () => close(view, open);
+  onKeys(input, { Enter: leave, Escape: leave });
+  return {
+    elements: [
+      button("Find", icons.search, () => open("search")),
+      input,
+      button("Close", icons.close, () => open("position")),
+    ],
+    input,
+  };
+}
+
+/** Closes the field from the keyboard, to go on typing in the text. */
+function close(view: EditorView, open: (mode: Mode) => void) {
+  open("position");
+  view.focus();
+}
+
+/** A search starts from the cursor, or from the top of the screen when the cursor is not on it. */
+function startingPoint(view: EditorView): { start: number; selected: string } {
+  const { from, to, head } = view.state.selection.main;
+  const { left, top, bottom } = view.scrollDOM.getBoundingClientRect();
+  const cursor = view.coordsAtPos(head);
+  if (!cursor || cursor.top < top || cursor.bottom > bottom) {
+    return { start: view.posAtCoords({ x: left, y: top }, false), selected: "" };
+  }
+  const selected = view.state.sliceDoc(from, to);
+  // The other end of a longer selection may be far off the screen.
+  if (selected.includes("\n")) return { start: head, selected: "" };
+  return { start: from, selected };
+}
+
+function label(): HTMLElement {
+  const label = document.createElement("span");
+  label.className = "cm-bar-label";
+  return label;
+}
+
+function field(placeholder: string, onInput: () => void): HTMLInputElement {
+  const input = document.createElement("input");
+  input.placeholder = placeholder;
+  input.ariaLabel = placeholder;
+  input.autocomplete = "off";
+  input.autocapitalize = "off";
+  input.spellcheck = false;
+  input.setAttribute("autocorrect", "off");
+  input.addEventListener("input", onInput);
+  return input;
+}
+
+function onKeys(input: HTMLInputElement, keys: Record<string, (event: KeyboardEvent) => void>) {
+  input.addEventListener("keydown", (event) => {
+    // A key that belongs to an input method; WebKit only tells by the code 229.
+    if (event.isComposing || event.keyCode === 229) return;
+    const run = keys[event.key];
+    if (!run) return;
+    event.preventDefault();
+    run(event);
+  });
+}
+
+function button(name: string, icon: string, onPress: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.title = name;
+  button.ariaLabel = name;
+  button.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>`;
+  // Leaves the focus, and with it the keyboard, where it is.
+  button.addEventListener("mousedown", (event) => event.preventDefault());
+  button.addEventListener("click", onPress);
+  return button;
+}
+
+/** Drawn like Paseo's own, which are Lucide's. */
+const icons = {
+  search: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0M21 21l-4.3-4.3",
+  line: "M4 9h16M4 15h16M10 3 8 21M16 3l-2 18",
+  previous: "m5 12 7-7 7 7M12 19V5",
+  next: "M12 5v14M19 12l-7 7-7-7",
+  close: "M18 6 6 18M6 6l12 12",
+};

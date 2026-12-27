@@ -1,0 +1,115 @@
+import type { PluginFilePanelProps } from "@getpaseo/plugin/client";
+import { HtmlFrame, type HtmlFrameHandle, Loading } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { View } from "react-native";
+import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages";
+import { FileBuffer } from "./file-buffer";
+import { Notice } from "./notice";
+import { pageHtml } from "./page.gen";
+
+/** Shows the file in the editor's page, saves the edits made there and follows changes on disk. */
+export function CodePanel({ file, params, revision, tab, theme }: PluginFilePanelProps) {
+  const { lineStart, lineEnd } = params;
+  const { setModified } = tab;
+  const frame = useRef<HtmlFrameHandle>(null);
+  const topLine = useRef(1);
+  const [loadedPages, setLoadedPages] = useState(0);
+  const [shown, setShown] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const buffer = useMemo(() => new FileBuffer(file), [file]);
+  const { version, modified, conflict, error } = useSyncExternalStore(
+    buffer.subscribe,
+    buffer.getState,
+  );
+
+  const pageTheme = useMemo<PageTheme>(
+    () => ({
+      background: theme.colors.surface0,
+      foreground: theme.colors.foreground,
+      mutedForeground: theme.colors.foregroundMuted,
+      border: theme.colors.border,
+      highlight: theme.colors.surface2,
+      fontSize: theme.fontSize?.code ?? 13,
+    }),
+    [theme],
+  );
+  const panelStyle = useMemo(() => ({ flex: 1, backgroundColor: theme.colors.surface0 }), [theme]);
+
+  function post(message: MessageToPage) {
+    frame.current?.postMessage(message);
+  }
+
+  function receive(message: MessageFromPage) {
+    if (message.type === "ready") setLoadedPages((count) => count + 1);
+    else if (message.type === "shown") setShown(true);
+    else if (message.type === "scrolled") topLine.current = message.topLine;
+    else if (message.type === "edited") buffer.edit(message.text, message.version);
+    else buffer.save();
+  }
+
+  useEffect(() => buffer.open(), [buffer]);
+  useEffect(() => setModified(modified), [setModified, modified]);
+
+  useEffect(() => {
+    if (loadedPages === 0 || version === 0) return;
+    post({
+      type: "show",
+      fileExtension: file.extension,
+      text: buffer.text,
+      version,
+      theme: pageTheme,
+      topLine: topLine.current,
+    });
+  }, [loadedPages, file, buffer, version]);
+
+  useEffect(() => post({ type: "restyle", theme: pageTheme }), [pageTheme]);
+
+  // `revision` changes when the same line is asked for again.
+  useEffect(() => {
+    if (!shown || lineStart === undefined) return;
+    post({ type: "reveal", lineStart, lineEnd: lineEnd ?? lineStart });
+  }, [shown, revision, lineStart, lineEnd]);
+
+  const failure = error ?? pageError;
+  return (
+    <View style={panelStyle}>
+      {conflict === "changed" ? (
+        <Notice
+          message="The file changed on disk. Your edits are not saved."
+          actions={[
+            { label: "Reload", onPress: () => buffer.reload() },
+            { label: "Overwrite", onPress: () => buffer.overwrite() },
+          ]}
+          theme={theme}
+        />
+      ) : null}
+      {conflict === "deleted" ? (
+        <Notice message="The file was deleted on disk." theme={theme} />
+      ) : null}
+      {failure ? (
+        <Notice
+          message={failure}
+          actions={
+            error && !conflict ? [{ label: "Try again", onPress: () => buffer.save() }] : []
+          }
+          theme={theme}
+        />
+      ) : null}
+      <HtmlFrame
+        ref={frame}
+        html={pageHtml}
+        fill
+        // The editor scrolls by itself. Otherwise iOS moves the whole page up for the keyboard,
+        // though the editor has made room for it already, and leaves a gap below.
+        scrollEnabled={false}
+        onMessage={(message) => receive(message as MessageFromPage)}
+        onError={(event) => {
+          // Once the text is there, an error in a script does not have to concern the user. A lost
+          // message does: it held the file's text.
+          if (!shown || event.type === "message") setPageError(event.message);
+        }}
+      />
+      {shown || failure ? null : <Loading />}
+    </View>
+  );
+}
