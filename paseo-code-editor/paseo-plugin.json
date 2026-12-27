@@ -4,5 +4,9 @@
   "description": "Shows code with syntax highlighting, on the phone too",
   "requirements": {
     "paseo": ">=0.22.4"
-  }
+  },
+  "build": [
+    ["npm", "ci"],
+    ["npm", "run", "build"]
+  ]
 }
