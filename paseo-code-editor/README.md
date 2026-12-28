@@ -2,6 +2,24 @@
 
 A code editor for [Paseo](https://paseo.sh) that also works on the phone. Paseo 0.22.4 opens files read-only on the iPhone, and shows some languages, such as Julia, without colors. This plugin opens them in [CodeMirror](https://codemirror.net), in a page that is part of the plugin and needs no network.
 
+<table>
+  <tr><th>Desktop</th><th>Phone</th></tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshots/desktop-dark.png">
+        <img src="screenshots/desktop-light.png" width="600" alt="A Julia file on a desktop: the changed lines are marked next to their numbers, and the last jump went to a new function">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshots/phone-dark.png">
+        <img src="screenshots/phone-light.png" width="178" alt="The same file on the phone, while searching it for a word">
+      </picture>
+    </td>
+  </tr>
+</table>
+
 ## What it does
 
 **Files**: Julia, TOML, JSON, YAML, shell, Python, JavaScript and TypeScript.
