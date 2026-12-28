@@ -11,6 +11,11 @@ const matchColors = {
   dark: { match: "#e3b34140", current: "#b8780099", currentText: "#ffffff" },
 };
 
+const changeColors = {
+  light: { added: "#50a14f", modified: "#4078f2", deleted: "#e45649" },
+  dark: { added: "#98c379", modified: "#61afef", deleted: "#e06c75" },
+};
+
 function highlightStyle(colors: Record<SyntaxRole, string>) {
   return HighlightStyle.define(syntaxRoles.map(({ tag, role }) => ({ tag, color: colors[role] })));
 }
@@ -27,6 +32,7 @@ function isDark(color: string): boolean {
 export function editorTheme(theme: PageTheme): Extension {
   const dark = isDark(theme.background);
   const appearance = dark ? "dark" : "light";
+  const { added, modified, deleted } = changeColors[appearance];
   return [
     EditorView.theme(
       {
@@ -34,7 +40,7 @@ export function editorTheme(theme: PageTheme): Extension {
           height: "100%",
           backgroundColor: theme.background,
           color: syntaxColors[appearance].plain,
-          fontSize: `${theme.fontSize}px`,
+          fontSize: `${theme.fontSize.code}px`,
         },
         ".cm-scroller": {
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -47,6 +53,21 @@ export function editorTheme(theme: PageTheme): Extension {
           color: theme.mutedForeground,
           borderRight: `1px solid ${theme.border}`,
         },
+        ".cm-changes": { width: "6px" },
+        ".cm-changes .cm-gutterElement": { position: "relative" },
+        ".cm-added": { borderLeft: `3px solid ${added}` },
+        ".cm-modified": { borderLeft: `3px solid ${modified}` },
+        // A triangle that points at the place between two lines where others were.
+        ".cm-deleted-above::before, .cm-deleted-below::after": {
+          content: "''",
+          position: "absolute",
+          left: 0,
+          border: "4px solid transparent",
+          borderLeft: `6px solid ${deleted}`,
+          borderRight: "none",
+        },
+        ".cm-deleted-above::before": { top: "-4px" },
+        ".cm-deleted-below::after": { bottom: "-4px" },
         ".cm-revealed": { backgroundColor: theme.highlight },
         ".cm-match": { backgroundColor: matchColors[appearance].match },
         ".cm-match-current, .cm-match-current .cm-match": {
@@ -60,7 +81,7 @@ export function editorTheme(theme: PageTheme): Extension {
           alignItems: "center",
           height: "40px",
           padding: "0 4px",
-          font: "14px system-ui, sans-serif",
+          font: `${theme.fontSize.sm}px system-ui, sans-serif`,
         },
         ".cm-bar-label": {
           padding: "0 8px",
@@ -69,6 +90,8 @@ export function editorTheme(theme: PageTheme): Extension {
           whiteSpace: "nowrap",
         },
         ".cm-bar-label:first-child": { flex: 1 },
+        ".cm-bar-added": { color: added },
+        ".cm-bar-deleted": { color: deleted },
         ".cm-bar input": {
           flex: 1,
           minWidth: 0,
@@ -81,6 +104,7 @@ export function editorTheme(theme: PageTheme): Extension {
           backgroundColor: theme.highlight,
           color: "inherit",
           font: "inherit",
+          fontSize: `${theme.fontSize.base}px`,
         },
         ".cm-bar input::placeholder": { color: theme.mutedForeground, opacity: 1 },
         ".cm-bar button": {
@@ -96,6 +120,14 @@ export function editorTheme(theme: PageTheme): Extension {
           color: theme.mutedForeground,
           // Tapping twice in a row would zoom in.
           touchAction: "manipulation",
+        },
+        ".cm-bar svg": { width: "18px", height: "18px", strokeWidth: 1.75 },
+        // The sizes of Paseo's own toolbars where there is a mouse.
+        "@media (pointer: fine)": {
+          ".cm-bar": { height: "36px", padding: "0 5px 0 4px" },
+          ".cm-bar input": { height: "26px", fontSize: "inherit" },
+          ".cm-bar button": { width: "21px" },
+          ".cm-bar svg": { width: "14px", height: "14px", strokeWidth: 1.5 },
         },
       },
       { dark },

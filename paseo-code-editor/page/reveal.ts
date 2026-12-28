@@ -21,6 +21,21 @@ export function lineAt(state: EditorState, number: number) {
   return state.doc.line(Math.min(Math.max(number, 1), state.doc.lines));
 }
 
+/** Where the cursor is, or the top of the screen when the cursor is not on it. */
+export function startOnScreen(view: EditorView): number {
+  const { head } = view.state.selection.main;
+  const { left, top, bottom } = view.scrollDOM.getBoundingClientRect();
+  const cursor = view.coordsAtPos(head);
+  if (cursor && cursor.top >= top && cursor.bottom <= bottom) return head;
+  return view.posAtCoords({ x: left, y: top }, false);
+}
+
+/** Reveals the lines and moves the cursor there. */
+export function goToLines(view: EditorView, lineStart: number, lineEnd: number) {
+  const selection = { anchor: lineAt(view.state, lineStart).from };
+  view.dispatch(reveal(view.state, lineStart, lineEnd), { selection });
+}
+
 /** Marks the lines and scrolls to the first one. */
 export function reveal(state: EditorState, lineStart: number, lineEnd: number): TransactionSpec {
   const first = lineAt(state, lineStart);

@@ -9,7 +9,9 @@ import {
   showPanel,
   type ViewUpdate,
 } from "@codemirror/view";
-import { lineAt, reveal } from "./reveal";
+import { changesIn, nextChange, previousChange } from "./changes";
+import type { LineChange } from "./line-changes";
+import { goToLines, startOnScreen } from "./reveal";
 import { currentMatch, nextMatch, previousMatch, search, searchResults } from "./search";
 
 type Mode = "position" | "search" | "line";
@@ -76,17 +78,40 @@ function createBar(view: EditorView): Bar {
   return { dom, top: true, open, update: (update) => content.update?.(update) };
 }
 
+/** Shortens thousands, as Paseo does in its diff. */
+const lineCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
 function positionContent(view: EditorView, open: (mode: Mode) => void): Content {
   const position = label();
-  function update() {
+  const added = label("cm-bar-added");
+  const deleted = label("cm-bar-deleted");
+  const counts = label();
+  counts.append(added, " ", deleted);
+  const forChanges = [
+    counts,
+    button("Previous change", icons.previous, () => previousChange(view)),
+    button("Next change", icons.next, () => nextChange(view)),
+  ];
+
+  function showPosition() {
     const { doc, selection } = view.state;
     position.textContent = `Ln ${doc.lineAt(selection.main.head).number} / ${doc.lines}`;
   }
-  update();
+  function showChanges() {
+    const changes = changesIn(view.state);
+    const total = (count: (change: LineChange) => number) =>
+      lineCount.format(changes.reduce((sum, change) => sum + count(change), 0)).toLowerCase();
+    added.textContent = `+${total(({ from, to }) => to - from)}`;
+    deleted.textContent = `-${total((change) => change.deleted)}`;
+    for (const { style } of forChanges) style.display = changes.length > 0 ? "" : "none";
+  }
+  showPosition();
+  showChanges();
   return {
-    elements: [position, button("Find", icons.search, () => open("search"))],
-    update: ({ docChanged, selectionSet }) => {
-      if (docChanged || selectionSet) update();
+    elements: [position, ...forChanges, button("Find", icons.search, () => open("search"))],
+    update: ({ docChanged, selectionSet, startState, state }) => {
+      if (docChanged || selectionSet) showPosition();
+      if (changesIn(startState) !== changesIn(state)) showChanges();
     },
   };
 }
@@ -131,8 +156,7 @@ function lineContent(view: EditorView, open: (mode: Mode) => void): Content {
     // A Japanese input method may give full-width digits.
     const number = Number.parseInt(input.value.normalize("NFKC"), 10);
     if (Number.isNaN(number)) return;
-    const selection = { anchor: lineAt(view.state, number).from };
-    view.dispatch(reveal(view.state, number, number), { selection });
+    goToLines(view, number, number);
   });
   input.inputMode = "numeric";
   const leave = () => close(view, open);
@@ -153,23 +177,20 @@ function close(view: EditorView, open: (mode: Mode) => void) {
   view.focus();
 }
 
-/** A search starts from the cursor, or from the top of the screen when the cursor is not on it. */
+/** A search starts with the selected text if there is any, and otherwise from the cursor. */
 function startingPoint(view: EditorView): { start: number; selected: string } {
   const { from, to, head } = view.state.selection.main;
-  const { left, top, bottom } = view.scrollDOM.getBoundingClientRect();
-  const cursor = view.coordsAtPos(head);
-  if (!cursor || cursor.top < top || cursor.bottom > bottom) {
-    return { start: view.posAtCoords({ x: left, y: top }, false), selected: "" };
-  }
+  const start = startOnScreen(view);
+  if (start !== head) return { start, selected: "" };
   const selected = view.state.sliceDoc(from, to);
   // The other end of a longer selection may be far off the screen.
   if (selected.includes("\n")) return { start: head, selected: "" };
   return { start: from, selected };
 }
 
-function label(): HTMLElement {
+function label(className = "cm-bar-label"): HTMLElement {
   const label = document.createElement("span");
-  label.className = "cm-bar-label";
+  label.className = className;
   return label;
 }
 
@@ -200,7 +221,7 @@ function button(name: string, icon: string, onPress: () => void): HTMLButtonElem
   const button = document.createElement("button");
   button.title = name;
   button.ariaLabel = name;
-  button.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>`;
+  button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>`;
   // Leaves the focus, and with it the keyboard, where it is.
   button.addEventListener("mousedown", (event) => event.preventDefault());
   button.addEventListener("click", onPress);

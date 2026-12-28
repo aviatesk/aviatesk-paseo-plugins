@@ -1,7 +1,8 @@
-import type { PluginFilePanelProps } from "@getpaseo/plugin/client";
+import { type PluginFilePanelProps, useRpc } from "@getpaseo/plugin/client";
 import { HtmlFrame, type HtmlFrameHandle, Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
+import { fileBase } from "../shared/base";
 import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages";
 import { FileBuffer } from "./file-buffer";
 import { Notice } from "./notice";
@@ -16,6 +17,8 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
   const [loadedPages, setLoadedPages] = useState(0);
   const [shown, setShown] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [base, setBase] = useState<string | null>(null);
+  const readBase = useRpc(fileBase);
   const buffer = useMemo(() => new FileBuffer(file), [file]);
   const { version, modified, conflict, error } = useSyncExternalStore(
     buffer.subscribe,
@@ -29,7 +32,7 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
       mutedForeground: theme.colors.foregroundMuted,
       border: theme.colors.border,
       highlight: theme.colors.surface2,
-      fontSize: theme.fontSize?.code ?? 13,
+      fontSize: theme.fontSize ?? { code: 13, base: 14, sm: 12 },
     }),
     [theme],
   );
@@ -61,6 +64,27 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
       topLine: topLine.current,
     });
   }, [loadedPages, file, buffer, version]);
+
+  // A commit can move the base, and most come with a change of the file. The page loads anew when
+  // the user comes back to it on the phone.
+  useEffect(() => {
+    if (loadedPages === 0 || version === 0) return;
+    let current = true;
+    const show = (text: string | null) => {
+      if (current) setBase(text);
+    };
+    readBase({ path: file.path }).then(
+      ({ text }) => show(text),
+      () => show(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [loadedPages, readBase, file, version]);
+
+  useEffect(() => {
+    if (loadedPages > 0) post({ type: "compare", base });
+  }, [loadedPages, base]);
 
   useEffect(() => post({ type: "restyle", theme: pageTheme }), [pageTheme]);
 

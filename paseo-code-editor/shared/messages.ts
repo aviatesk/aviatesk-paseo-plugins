@@ -7,7 +7,8 @@ export interface PageTheme {
   border: string;
   /** Behind the lines a link or a search result points at. */
   highlight: string;
-  fontSize: number;
+  /** Paseo's own sizes, which follow its settings. */
+  fontSize: { code: number; base: number; sm: number };
 }
 
 export type MessageToPage =
@@ -23,6 +24,8 @@ export type MessageToPage =
       theme: PageTheme;
       topLine: number;
     }
+  /** The text to mark changes against. Null marks none. */
+  | { type: "compare"; base: string | null }
   | { type: "restyle"; theme: PageTheme }
   | { type: "reveal"; lineStart: number; lineEnd: number };
 

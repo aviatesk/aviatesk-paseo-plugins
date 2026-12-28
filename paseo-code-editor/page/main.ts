@@ -3,6 +3,7 @@ import { Annotation, Compartment, EditorState, type ChangeSpec } from "@codemirr
 import { EditorView, lineNumbers } from "@codemirror/view";
 import type { MessageFromPage, MessageToPage } from "../shared/messages";
 import { bar } from "./bar";
+import { changes, setBase } from "./changes";
 import { changeForGood, editing } from "./editing";
 import { languages } from "./languages";
 import { lineAt, reveal, revealedLines } from "./reveal";
@@ -15,6 +16,8 @@ const themeSlot = new Compartment();
 const fromPanel = Annotation.define<true>();
 let editor: EditorView | null = null;
 let version = 0;
+/** What the file was at the base, which may arrive before the file itself. */
+let base: string | null = null;
 
 function post(message: MessageFromPage) {
   window.parent.postMessage(message, "*");
@@ -35,6 +38,7 @@ function createEditor({ fileExtension, text, theme, topLine }: ShowMessage): Edi
       }),
       EditorView.lineWrapping,
       lineNumbers(),
+      changes,
       revealedLines,
       themeSlot.of(editorTheme(theme)),
       language ? language.support() : [],
@@ -87,8 +91,12 @@ window.addEventListener("message", (event: MessageEvent<MessageToPage>) => {
       replaceText(editor, message.text);
     } else {
       editor = createEditor(message);
+      editor.dispatch({ effects: setBase.of(base) });
       post({ type: "shown" });
     }
+  } else if (message.type === "compare") {
+    base = message.base;
+    editor?.dispatch({ effects: setBase.of(base) });
   } else if (!editor) {
     return;
   } else if (message.type === "restyle") {

@@ -4,6 +4,7 @@
     "lib": ["ES2023", "DOM"],
     "types": []
   },
+  "files": [],
   "include": ["**/*.ts"],
-  "exclude": []
+  "exclude": ["**/*.test.ts"]
 }

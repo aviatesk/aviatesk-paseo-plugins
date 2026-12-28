@@ -18,6 +18,9 @@
     "allowSyntheticDefaultImports": true,
     "allowImportingTsExtensions": true
   },
+  "files": [
+    "page/line-changes.test.ts"
+  ],
   "include": [
     "**/*.ts",
     "**/*.tsx"
