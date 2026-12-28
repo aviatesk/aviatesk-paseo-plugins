@@ -5,9 +5,10 @@ My plugins for [Paseo](https://paseo.sh).
 | Plugin | What it does |
 | --- | --- |
 | [paseo-code-editor](paseo-code-editor/README.md) | Opens code files in a [CodeMirror](https://codemirror.net) editor with syntax highlighting, on the phone too. Also colors Julia and TOML code blocks in the chat. |
+| [commit-messages](commit-messages/README.md) | Adds a list of commits that shows their whole messages, and opens their diffs. |
 | [worktree-placement](worktree-placement/README.md) | Puts the worktrees that Paseo makes next to the repository, where [Zed](https://zed.dev) puts its own. |
 
-Each plugin is a folder of its own and works without the other. I use them with Paseo 0.22.4 on macOS and Linux, from an iPhone and a browser.
+Each plugin is a folder of its own and works without the others. I use them with Paseo 0.22.4 on macOS and Linux, from an iPhone and a browser.
 
 ## Install
 
