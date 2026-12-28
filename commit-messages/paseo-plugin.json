@@ -1,6 +1,0 @@
-{
-  "id": "commit-messages",
-  "name": "Commit messages",
-  "description": "Lists commits with their full messages, and opens their diffs",
-  "requirements": { "paseo": ">=0.22.4" }
-}

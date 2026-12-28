@@ -1,13 +1,13 @@
 import type { PluginClientContribution } from "@getpaseo/plugin/client";
-import { CommitsPanel } from "./client/commits-panel";
+import { HistoryPanel } from "./client/history-panel";
 
 const contribute: PluginClientContribution = (client) =>
   client.addWorkspacePanel({
-    id: "commits",
-    title: "Commits",
-    icon: "GitCommitHorizontal",
+    id: "history",
+    title: "History",
+    icon: "GitGraph",
     locations: ["explorer"],
-    Component: CommitsPanel,
+    Component: HistoryPanel,
   });
 
 export default contribute;
