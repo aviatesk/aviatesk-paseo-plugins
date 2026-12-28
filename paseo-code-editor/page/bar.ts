@@ -9,7 +9,9 @@ import {
   showPanel,
   type ViewUpdate,
 } from "@codemirror/view";
+import type { Severity } from "../shared/diagnostics";
 import { changesIn, nextChange, previousChange } from "./changes";
+import { diagnosticsIn, nextDiagnostic, previousDiagnostic } from "./diagnostics";
 import type { LineChange } from "./line-changes";
 import { goToLines, startOnScreen } from "./reveal";
 import { currentMatch, nextMatch, previousMatch, search, searchResults } from "./search";
@@ -79,38 +81,74 @@ function createBar(view: EditorView): Bar {
 }
 
 /** Shortens thousands, as Paseo does in its diff. */
-const lineCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const shortCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+function shorten(count: number): string {
+  return shortCount.format(count).toLowerCase();
+}
 
 function positionContent(view: EditorView, open: (mode: Mode) => void): Content {
-  const position = label();
+  const line = label("");
+  const lines = label("");
+  const position = label("cm-bar-label cm-bar-position");
+  position.append(line, " ", lines);
+
+  const found = label("cm-bar-label cm-bar-counts");
+  const forDiagnostics = group(
+    found,
+    button("Previous diagnostic", icons.previousDiagnostic, () => previousDiagnostic(view)),
+    button("Next diagnostic", icons.nextDiagnostic, () => nextDiagnostic(view)),
+  );
+
   const added = label("cm-bar-added");
   const deleted = label("cm-bar-deleted");
-  const counts = label();
-  counts.append(added, " ", deleted);
-  const forChanges = [
-    counts,
+  const changed = label();
+  changed.append(added, " ", deleted);
+  const forChanges = group(
+    changed,
     button("Previous change", icons.previous, () => previousChange(view)),
     button("Next change", icons.next, () => nextChange(view)),
-  ];
+  );
 
   function showPosition() {
     const { doc, selection } = view.state;
-    position.textContent = `Ln ${doc.lineAt(selection.main.head).number} / ${doc.lines}`;
+    line.textContent = `Ln ${doc.lineAt(selection.main.head).number}`;
+    lines.textContent = `/ ${doc.lines}`;
+  }
+  function showDiagnostics() {
+    const places = diagnosticsIn(view.state);
+    const counts = Object.entries(severityIcons).map(([severity, icon]) => {
+      const count = places.filter(({ diagnostic }) => diagnostic.severity === severity).length;
+      const element = label(`cm-bar-count cm-bar-${severity}`);
+      element.title = `${severity}: ${count}`;
+      element.innerHTML = svg(icon);
+      element.append(shorten(count));
+      return count > 0 ? element : "";
+    });
+    found.replaceChildren(...counts);
+    forDiagnostics.hidden = places.length === 0;
   }
   function showChanges() {
     const changes = changesIn(view.state);
     const total = (count: (change: LineChange) => number) =>
-      lineCount.format(changes.reduce((sum, change) => sum + count(change), 0)).toLowerCase();
+      shorten(changes.reduce((sum, change) => sum + count(change), 0));
     added.textContent = `+${total(({ from, to }) => to - from)}`;
     deleted.textContent = `-${total((change) => change.deleted)}`;
-    for (const { style } of forChanges) style.display = changes.length > 0 ? "" : "none";
+    forChanges.hidden = changes.length === 0;
   }
   showPosition();
+  showDiagnostics();
   showChanges();
   return {
-    elements: [position, ...forChanges, button("Find", icons.search, () => open("search"))],
+    elements: [
+      position,
+      forDiagnostics,
+      forChanges,
+      button("Find", icons.search, () => open("search")),
+    ],
     update: ({ docChanged, selectionSet, startState, state }) => {
       if (docChanged || selectionSet) showPosition();
+      if (diagnosticsIn(startState) !== diagnosticsIn(state)) showDiagnostics();
       if (changesIn(startState) !== changesIn(state)) showChanges();
     },
   };
@@ -118,7 +156,9 @@ function positionContent(view: EditorView, open: (mode: Mode) => void): Content 
 
 function searchContent(view: EditorView, open: (mode: Mode) => void): Content {
   const { start, selected } = startingPoint(view);
-  const input = field("Find", () => search(view, input.value, currentMatch(view.state)?.from ?? start));
+  const input = field("Find", () =>
+    search(view, input.value, currentMatch(view.state)?.from ?? start),
+  );
   input.enterKeyHint = "search";
   // Opened again during a search, it goes on with that one.
   input.value = selected || view.state.field(searchResults).query;
@@ -194,6 +234,13 @@ function label(className = "cm-bar-label"): HTMLElement {
   return label;
 }
 
+/** Numbers along with the buttons that go through what they count. */
+function group(...elements: HTMLElement[]): HTMLElement {
+  const group = label("cm-bar-group");
+  group.append(...elements);
+  return group;
+}
+
 function field(placeholder: string, onInput: () => void): HTMLInputElement {
   const input = document.createElement("input");
   input.placeholder = placeholder;
@@ -221,11 +268,19 @@ function button(name: string, icon: string, onPress: () => void): HTMLButtonElem
   const button = document.createElement("button");
   button.title = name;
   button.ariaLabel = name;
-  button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>`;
+  button.innerHTML = svg(icon);
   // Leaves the focus, and with it the keyboard, where it is.
   button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", onPress);
+  button.addEventListener("click", () => {
+    // Without the focus, the page would not get the keys pressed next.
+    if (!document.hasFocus()) window.focus();
+    onPress();
+  });
   return button;
+}
+
+function svg(icon: string): string {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>`;
 }
 
 /** Drawn like Paseo's own, which are Lucide's. */
@@ -234,5 +289,17 @@ const icons = {
   line: "M4 9h16M4 15h16M10 3 8 21M16 3l-2 18",
   previous: "m5 12 7-7 7 7M12 19V5",
   next: "M12 5v14M19 12l-7 7-7-7",
+  // Unlike the arrows, which go through the changes.
+  previousDiagnostic: "m18 15-6-6-6 6",
+  nextDiagnostic: "m6 9 6 6 6-6",
   close: "M18 6 6 18M6 6l12 12",
+};
+
+/** The same as in the "Diagnostics" tab, the worst first. */
+const severityIcons: Record<Severity, string> = {
+  error: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M15 9l-6 6M9 9l6 6",
+  warning:
+    "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
+  info: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 16v-4M12 8h.01",
+  hint: "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4",
 };

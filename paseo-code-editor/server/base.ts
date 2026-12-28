@@ -1,16 +1,8 @@
 import { readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { execCommand } from "@getpaseo/plugin/server";
+import { type Git, gitIn } from "./git.ts";
 
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
-const TIMEOUT_MS = 10_000;
-/** Reading for the editor must not start the repository's helpers, write to it or ask for a password. */
-const READ_ONLY = ["-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const READ_ONLY_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 const DEFAULT_BRANCHES = ["main", "master", "trunk", "develop"];
-
-/** Runs Git and returns what it prints, or null when it fails. */
-type Git = (...args: string[]) => Promise<string | null>;
 
 /**
  * The file's text where the checkout left its base, which is what Paseo's "All changes" compares
@@ -18,25 +10,12 @@ type Git = (...args: string[]) => Promise<string | null>;
  */
 export async function readBaseText(path: string): Promise<string | null> {
   const file = await realpath(path);
-  const cwd = dirname(file);
-  const git: Git = (...args) =>
-    execCommand("git", [...READ_ONLY, ...args], {
-      cwd,
-      env: { ...process.env, ...READ_ONLY_ENV },
-      maxBuffer: MAX_FILE_BYTES,
-      timeout: TIMEOUT_MS,
-    }).then(
-      ({ stdout }) => stdout,
-      () => null,
-    );
+  const git = gitIn(dirname(file));
+  const prefix = await git("rev-parse", "--show-prefix");
+  const start = await branchStart(git);
+  if (prefix === null || !start) return null;
 
-  const place = await git("rev-parse", "--absolute-git-dir", "--show-prefix");
-  if (place === null) return null;
-  const [gitDir, prefix] = place.split("\n");
-  const start = await branchStart(git, gitDir);
-  if (!start) return null;
-
-  const name = prefix + basename(file);
+  const name = prefix.trimEnd() + basename(file);
   if (await exists(git, `${start}:${name}`)) return git("cat-file", "blob", `${start}:${name}`);
   const listed = await git(
     ...["--literal-pathspecs", "ls-files", "-t", "--cached", "--others", "--exclude-standard"],
@@ -48,8 +27,10 @@ export async function readBaseText(path: string): Promise<string | null> {
 }
 
 /** The commit where the checkout and its base part, or the base itself if they share none. */
-async function branchStart(git: Git, gitDir: string): Promise<string | null> {
-  const base = await baseOf(git, gitDir);
+export async function branchStart(git: Git): Promise<string | null> {
+  const gitDir = await git("rev-parse", "--absolute-git-dir");
+  if (gitDir === null) return null;
+  const base = await baseOf(git, gitDir.trimEnd());
   const commit = (await git("merge-base", base, "HEAD")) ?? (await resolve(git, base));
   return commit && commit.trim();
 }

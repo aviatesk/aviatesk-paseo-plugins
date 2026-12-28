@@ -1,8 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
-import { type BlockLanguage, type SyntaxRole, syntaxColors } from "../shared/syntax";
+import { Pressable, Text, View } from "react-native";
+import type { BlockLanguage } from "../shared/syntax";
+import { codeColorsFor, codeFont } from "./code-style";
 import { highlighted } from "./highlight";
 
 const COPIED_MS = 1500;
@@ -82,12 +83,10 @@ function CopyButton({ code, color, size }: { code: string; color: string; size: 
 }
 
 /** The measures are those of `ENRMCodeBlockContainerView.m` in Paseo. */
-function blockStyles({ appearance = "dark", colors, fontSize }: PluginTheme) {
+function blockStyles(theme: PluginTheme) {
+  const { colors, fontSize } = theme;
   const codeSize = fontSize?.code ?? 12;
-  const syntax = syntaxColors[appearance];
-  const roles = Object.fromEntries(
-    Object.entries(syntax).map(([role, color]) => [role, { color }]),
-  ) as Record<SyntaxRole, { color: string }>;
+  const roles = codeColorsFor(theme);
   return {
     block: {
       backgroundColor: colors.surface2,
@@ -114,8 +113,8 @@ function blockStyles({ appearance = "dark", colors, fontSize }: PluginTheme) {
     scroller: { flexGrow: 0 },
     content: { paddingTop: 6, paddingBottom: 12, paddingHorizontal: 12 },
     code: {
-      color: syntax.plain,
-      fontFamily: Platform.OS === "android" ? "monospace" : "ui-monospace",
+      ...roles.plain,
+      fontFamily: codeFont,
       fontSize: codeSize,
       lineHeight: Math.round((fontSize?.content ?? 15) * 1.4),
     },

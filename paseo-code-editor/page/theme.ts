@@ -16,6 +16,12 @@ const changeColors = {
   dark: { added: "#98c379", modified: "#61afef", deleted: "#e06c75" },
 };
 
+/** Paseo's own colors for these are made for text, and look gray in so thin a line. */
+const severityColors = {
+  light: { error: "#e5261f", warning: "#d98c00" },
+  dark: { error: "#f4606c", warning: "#e5b567" },
+};
+
 function highlightStyle(colors: Record<SyntaxRole, string>) {
   return HighlightStyle.define(syntaxRoles.map(({ tag, role }) => ({ tag, color: colors[role] })));
 }
@@ -33,6 +39,7 @@ export function editorTheme(theme: PageTheme): Extension {
   const dark = isDark(theme.background);
   const appearance = dark ? "dark" : "light";
   const { added, modified, deleted } = changeColors[appearance];
+  const { error, warning } = severityColors[appearance];
   return [
     EditorView.theme(
       {
@@ -74,6 +81,35 @@ export function editorTheme(theme: PageTheme): Extension {
           backgroundColor: matchColors[appearance].current,
         },
         ".cm-match-current, .cm-match-current *": { color: matchColors[appearance].currentText },
+        ".cm-diagnostic": {
+          textDecorationLine: "underline",
+          textDecorationStyle: "wavy",
+          textDecorationThickness: "1px",
+          textDecorationSkipInk: "none",
+          textDecorationColor: theme.mutedForeground,
+        },
+        ".cm-diagnostic-error": { textDecorationColor: error },
+        ".cm-diagnostic-warning": { textDecorationColor: warning },
+        ".cm-diagnostic-hint": { textDecorationStyle: "dotted" },
+        ".cm-tooltip": {
+          border: `1px solid ${theme.border}`,
+          borderRadius: "6px",
+          backgroundColor: theme.background,
+          color: theme.foreground,
+          boxShadow: "0 2px 8px #00000033",
+        },
+        ".cm-messages": {
+          boxSizing: "border-box",
+          maxWidth: "min(92vw, 520px)",
+          maxHeight: "40vh",
+          overflowY: "auto",
+          padding: "8px 12px",
+          font: `${theme.fontSize.base}px/1.4 system-ui, sans-serif`,
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+        },
+        ".cm-message-code": { color: theme.mutedForeground, fontSize: `${theme.fontSize.sm}px` },
+        ".cm-message:not(:first-child)": { marginTop: "8px" },
         ".cm-panels": { backgroundColor: theme.background, color: theme.foreground },
         ".cm-panels-top": { borderBottom: `1px solid ${theme.border}` },
         ".cm-bar": {
@@ -87,9 +123,38 @@ export function editorTheme(theme: PageTheme): Extension {
           padding: "0 8px",
           color: theme.mutedForeground,
           fontVariantNumeric: "tabular-nums",
+          lineHeight: 1.4,
           whiteSpace: "nowrap",
         },
-        ".cm-bar-label:first-child": { flex: 1 },
+        // Where there is little room, the number of lines goes first, then the buttons get narrower,
+        // then the line goes, and last the counts, of which the worst stay. What goes wraps out of
+        // sight, whole.
+        ".cm-bar-position, .cm-bar-counts": {
+          display: "flex",
+          flexWrap: "wrap",
+          minWidth: 0,
+          height: "1.4em",
+          overflow: "hidden",
+        },
+        ".cm-bar-position": { flex: "1 1000 auto", columnGap: "0.3em" },
+        // Without anything before it, the line would stay, cut off.
+        ".cm-bar-position::before": { content: "''", height: "1.4em", marginRight: "-0.3em" },
+        ".cm-bar-counts": { flex: "0 1 auto", columnGap: "8px" },
+        // Goes before a count does when a fraction of a pixel is missing.
+        ".cm-bar-counts::after": { content: "''", width: "1px" },
+        ".cm-bar-count": { display: "flex", alignItems: "center", gap: "3px" },
+        ".cm-bar-group": { display: "contents" },
+        ".cm-bar-group[hidden]": { display: "none" },
+        ".cm-bar-group:not([hidden]) + .cm-bar-group::before": {
+          content: "''",
+          flex: "none",
+          width: "1px",
+          height: "16px",
+          margin: "0 4px",
+          backgroundColor: theme.border,
+        },
+        ".cm-bar-error svg": { color: error },
+        ".cm-bar-warning svg": { color: warning },
         ".cm-bar-added": { color: added },
         ".cm-bar-deleted": { color: deleted },
         ".cm-bar input": {
@@ -121,12 +186,15 @@ export function editorTheme(theme: PageTheme): Extension {
           // Tapping twice in a row would zoom in.
           touchAction: "manipulation",
         },
+        ".cm-bar .cm-bar-group button": { flexShrink: 1000000, minWidth: "32px" },
         ".cm-bar svg": { width: "18px", height: "18px", strokeWidth: 1.75 },
+        ".cm-bar .cm-bar-count svg": { width: "14px", height: "14px" },
         // The sizes of Paseo's own toolbars where there is a mouse.
         "@media (pointer: fine)": {
           ".cm-bar": { height: "36px", padding: "0 5px 0 4px" },
           ".cm-bar input": { height: "26px", fontSize: "inherit" },
           ".cm-bar button": { width: "21px" },
+          ".cm-bar .cm-bar-group button": { minWidth: "21px" },
           ".cm-bar svg": { width: "14px", height: "14px", strokeWidth: 1.5 },
         },
       },

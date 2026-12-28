@@ -1,4 +1,10 @@
-import { StateEffect, StateField, type EditorState, type TransactionSpec } from "@codemirror/state";
+import {
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
 const setRevealed = StateEffect.define<DecorationSet>();
@@ -15,6 +21,12 @@ export const revealedLines = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
+
+/** Whether it goes elsewhere in the text without the user having moved the cursor there. */
+export function isJump(transaction: Transaction): boolean {
+  if (transaction.effects.some((effect) => effect.is(setRevealed))) return true;
+  return transaction.selection !== undefined && !transaction.isUserEvent("select");
+}
 
 /** The file may be shorter than the opener believes. */
 export function lineAt(state: EditorState, number: number) {
@@ -36,8 +48,13 @@ export function goToLines(view: EditorView, lineStart: number, lineEnd: number) 
   view.dispatch(reveal(view.state, lineStart, lineEnd), { selection });
 }
 
-/** Marks the lines and scrolls to the first one. */
-export function reveal(state: EditorState, lineStart: number, lineEnd: number): TransactionSpec {
+/** Marks the lines and scrolls to the first one, or to a place in it, as a long one wraps. */
+export function reveal(
+  state: EditorState,
+  lineStart: number,
+  lineEnd: number,
+  place?: number,
+): TransactionSpec {
   const first = lineAt(state, lineStart);
   const last = lineAt(state, Math.max(lineStart, lineEnd));
   const marks = [];
@@ -47,7 +64,7 @@ export function reveal(state: EditorState, lineStart: number, lineEnd: number): 
   return {
     effects: [
       setRevealed.of(Decoration.set(marks)),
-      EditorView.scrollIntoView(first.from, { y: "center" }),
+      EditorView.scrollIntoView(place ?? first.from, { y: "center" }),
     ],
   };
 }

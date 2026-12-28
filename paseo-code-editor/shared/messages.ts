@@ -1,4 +1,5 @@
 /** Messages between the panel, which runs in the app, and the editor's page in its HtmlFrame. */
+import type { DiagnosticsOfFile } from "./diagnostics";
 
 export interface PageTheme {
   background: string;
@@ -26,6 +27,7 @@ export type MessageToPage =
     }
   /** The text to mark changes against. Null marks none. */
   | { type: "compare"; base: string | null }
+  | { type: "diagnose"; found: DiagnosticsOfFile }
   | { type: "restyle"; theme: PageTheme }
   | { type: "reveal"; lineStart: number; lineEnd: number };
 

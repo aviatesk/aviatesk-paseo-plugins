@@ -2,19 +2,47 @@ import type { PluginClientContribution } from "@getpaseo/plugin/client";
 import { blockLanguages } from "./client/block-languages.gen";
 import { CodeBlock } from "./client/code-block";
 import { CodePanel } from "./client/code-panel";
+import { DiagnosticsPanel } from "./client/diagnostics-panel";
+import { NewChatItem } from "./client/new-chats";
 import { extensions } from "./client/page.gen";
+import { diagnosticsSource, NewWorkspaceItem } from "./client/picker";
+import { restartServer } from "./shared/diagnostics";
 
 /** Parsing Julia, the slowest grammar, blocks the app for about 10 ms per 1,000 characters. */
 const MAX_COLORED_LENGTH = 10_000;
 
 const contribute: PluginClientContribution = (client) => {
-  const removePanel = client.addFilePanel({
-    id: "code",
-    title: "Code editor",
-    icon: "FileCode",
-    files: { extensions },
-    Component: CodePanel,
-  });
+  const removers = [
+    client.addFilePanel({
+      id: "code",
+      title: "Code editor",
+      icon: "FileCode",
+      files: { extensions },
+      Component: CodePanel,
+    }),
+    client.addWorkspacePanel({
+      id: "diagnostics",
+      title: "Diagnostics",
+      icon: "ListChecks",
+      locations: ["explorer"],
+      Component: DiagnosticsPanel,
+    }),
+    client.addAttachmentSource(diagnosticsSource(client)),
+    client.addNewWorkspaceItem({ id: "new-workspace", Component: NewWorkspaceItem }),
+    client.addComposerItem({ id: "new-chat", Component: NewChatItem }),
+    client.addCommandCenterItem({
+      id: "restart-server",
+      title: "Restart language server",
+      icon: "RotateCw",
+      keywords: ["diagnostics", "lsp", "jetls"],
+      context: "workspace",
+      async onSelect({ rpc, workspace, workspaceLayout }) {
+        await rpc(restartServer, { cwd: workspace.directory });
+        // Starts the server if none was running.
+        workspaceLayout.open({ panelId: "diagnostics" });
+      },
+    }),
+  ];
   const removeBlocks = blockLanguages.map((language) =>
     // Paseo 0.22.4 and older cannot replace code blocks.
     client.addCodeBlockRenderer?.({
@@ -30,8 +58,7 @@ const contribute: PluginClientContribution = (client) => {
     }),
   );
   return () => {
-    removePanel();
-    for (const remove of removeBlocks) remove?.();
+    for (const remove of [...removers, ...removeBlocks]) remove?.();
   };
 };
 

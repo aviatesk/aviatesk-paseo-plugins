@@ -1,15 +1,27 @@
-import { type PluginFilePanelProps, useRpc } from "@getpaseo/plugin/client";
+import {
+  type PluginFilePanelProps,
+  useRpc,
+  useSubscription,
+  useWorkspace,
+} from "@getpaseo/plugin/client";
 import { HtmlFrame, type HtmlFrameHandle, Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { fileBase } from "../shared/base";
+import {
+  ANALYZED_EXTENSIONS,
+  type DiagnosticsOfFile,
+  fileDiagnostics,
+} from "../shared/diagnostics";
 import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages";
 import { FileBuffer } from "./file-buffer";
+import { takeLines } from "./line-jump";
 import { Notice } from "./notice";
 import { pageHtml } from "./page.gen";
 
 /** Shows the file in the editor's page, saves the edits made there and follows changes on disk. */
-export function CodePanel({ file, params, revision, tab, theme }: PluginFilePanelProps) {
+export function CodePanel(props: PluginFilePanelProps) {
+  const { file, params, revision, tab, theme, workspaceId } = props;
   const { lineStart, lineEnd } = params;
   const { setModified } = tab;
   const frame = useRef<HtmlFrameHandle>(null);
@@ -18,6 +30,9 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
   const [shown, setShown] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [base, setBase] = useState<string | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [found, setFound] = useState<DiagnosticsOfFile | null>(null);
+  const cwd = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const readBase = useRpc(fileBase);
   const buffer = useMemo(() => new FileBuffer(file), [file]);
   const { version, modified, conflict, error } = useSyncExternalStore(
@@ -86,17 +101,30 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
     if (loadedPages > 0) post({ type: "compare", base });
   }, [loadedPages, base]);
 
+  useEffect(() => {
+    if (loadedPages > 0 && found) post({ type: "diagnose", found });
+  }, [loadedPages, found]);
+
   useEffect(() => post({ type: "restyle", theme: pageTheme }), [pageTheme]);
 
-  // `revision` changes when the same line is asked for again.
+  // `revision` changes when the file is opened again, also at the same line.
   useEffect(() => {
-    if (!shown || lineStart === undefined) return;
-    post({ type: "reveal", lineStart, lineEnd: lineEnd ?? lineStart });
-  }, [shown, revision, lineStart, lineEnd]);
+    if (!shown) return;
+    const lines = takeLines(file.path);
+    if (lines) post({ type: "reveal", ...lines });
+    else if (lineStart) post({ type: "reveal", lineStart, lineEnd: lineEnd ?? lineStart });
+  }, [shown, revision, file, lineStart, lineEnd]);
 
   const failure = error ?? pageError;
   return (
-    <View style={panelStyle}>
+    <View
+      style={panelStyle}
+      // Paseo keeps a few tabs behind the one on screen, without a size.
+      onLayout={({ nativeEvent }) => setVisible(nativeEvent.layout.height > 0)}
+    >
+      {visible && cwd !== null && ANALYZED_EXTENSIONS.includes(file.extension) ? (
+        <DiagnosticsFeed cwd={cwd} path={file.path} onEvent={setFound} />
+      ) : null}
       {conflict === "changed" ? (
         <Notice
           message="The file changed on disk. Your edits are not saved."
@@ -136,4 +164,16 @@ export function CodePanel({ file, params, revision, tab, theme }: PluginFilePane
       {shown || failure ? null : <Loading />}
     </View>
   );
+}
+
+interface DiagnosticsFeedProps {
+  cwd: string;
+  path: string;
+  onEvent: (found: DiagnosticsOfFile) => void;
+}
+
+/** Listens while it is mounted, so that the server can stop when nobody looks. */
+function DiagnosticsFeed({ cwd, path, onEvent }: DiagnosticsFeedProps) {
+  useSubscription(fileDiagnostics, { cwd, path }, onEvent);
+  return null;
 }

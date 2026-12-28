@@ -19,7 +19,8 @@
     "allowImportingTsExtensions": true
   },
   "files": [
-    "page/line-changes.test.ts"
+    "page/line-changes.test.ts",
+    "page/places.test.ts"
   ],
   "include": [
     "**/*.ts",

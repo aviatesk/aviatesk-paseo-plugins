@@ -1,9 +1,11 @@
-import { diff } from "@codemirror/merge";
-import { Annotation, Compartment, EditorState, type ChangeSpec } from "@codemirror/state";
+import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
+import type { DiagnosticsOfFile } from "../shared/diagnostics";
 import type { MessageFromPage, MessageToPage } from "../shared/messages";
 import { bar } from "./bar";
 import { changes, setBase } from "./changes";
+import { diagnostics, setDiagnostics } from "./diagnostics";
+import { difference } from "./difference";
 import { changeForGood, editing } from "./editing";
 import { languages } from "./languages";
 import { lineAt, reveal, revealedLines } from "./reveal";
@@ -18,6 +20,8 @@ let editor: EditorView | null = null;
 let version = 0;
 /** What the file was at the base, which may arrive before the file itself. */
 let base: string | null = null;
+/** These may arrive early as well. */
+let found: DiagnosticsOfFile = { diagnostics: [], text: "" };
 
 function post(message: MessageFromPage) {
   window.parent.postMessage(message, "*");
@@ -39,6 +43,7 @@ function createEditor({ fileExtension, text, theme, topLine }: ShowMessage): Edi
       EditorView.lineWrapping,
       lineNumbers(),
       changes,
+      diagnostics(),
       revealedLines,
       themeSlot.of(editorTheme(theme)),
       language ? language.support() : [],
@@ -64,16 +69,7 @@ function reportScroll(view: EditorView) {
   post({ type: "scrolled", topLine: view.state.doc.lineAt(top.from).number });
 }
 
-/** Only the parts that differ, so that the lines on screen stay in place when the file changes. */
-function difference(before: string, after: string): ChangeSpec {
-  // A `scanLimit` would give up on a few edits far apart, such as a rename, however small they are.
-  return diff(before, after, { timeout: 50 }).map(({ fromA, toA, fromB, toB }) => ({
-    from: fromA,
-    to: toA,
-    insert: after.slice(fromB, toB),
-  }));
-}
-
+/** Leaves alone what stays the same, so that the lines on screen keep their place. */
 function replaceText(view: EditorView, text: string) {
   const before = view.state.doc.toString();
   // The document holds its line breaks as "\n", whatever the file has.
@@ -91,12 +87,15 @@ window.addEventListener("message", (event: MessageEvent<MessageToPage>) => {
       replaceText(editor, message.text);
     } else {
       editor = createEditor(message);
-      editor.dispatch({ effects: setBase.of(base) });
+      editor.dispatch({ effects: [setBase.of(base), setDiagnostics.of(found)] });
       post({ type: "shown" });
     }
   } else if (message.type === "compare") {
     base = message.base;
     editor?.dispatch({ effects: setBase.of(base) });
+  } else if (message.type === "diagnose") {
+    found = message.found;
+    editor?.dispatch({ effects: setDiagnostics.of(found) });
   } else if (!editor) {
     return;
   } else if (message.type === "restyle") {
