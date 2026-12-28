@@ -30,8 +30,6 @@ paseo plugin ls   # git-history should be "running"
 
 To open the tab, choose "History" from the `+` at the top of the Explorer. Each workspace remembers it.
 
-It replaces `commit-messages`, which had the list without the graph. If you have that one, remove it with `paseo plugin remove commit-messages`.
-
 ## Limits
 
 - Paseo's own list, in "Changes", stays as it is: plugins cannot change it.
