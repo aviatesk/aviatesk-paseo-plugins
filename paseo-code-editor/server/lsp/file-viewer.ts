@@ -11,6 +11,8 @@ export class FileViewer {
   private readonly push: (event: DiagnosticsOfFile) => void;
   /** What was sent last. */
   private shown: string | undefined;
+  private text = "";
+  private canLookUp = false;
 
   constructor(root: string, path: string, push: (event: DiagnosticsOfFile) => void) {
     this.root = root;
@@ -22,12 +24,14 @@ export class FileViewer {
    * Sends the diagnostics if they are new. For the ones from before, the server has not looked at
    * the text of now yet, so they stay with the text that they were sent with.
    */
-  show(diagnostics: readonly Diagnostic[] = []) {
+  show(diagnostics: readonly Diagnostic[] = [], canLookUp = false) {
     const list = diagnostics.map(withoutExcerpt);
     const shown = JSON.stringify(list);
-    if (shown === this.shown) return;
+    if (shown !== this.shown) this.text = list.length > 0 ? this.read() : "";
+    else if (canLookUp === this.canLookUp) return;
     this.shown = shown;
-    this.push({ diagnostics: list, text: list.length > 0 ? this.read() : "" });
+    this.canLookUp = canLookUp;
+    this.push({ diagnostics: list, text: this.text, canLookUp });
   }
 
   private read(): string {

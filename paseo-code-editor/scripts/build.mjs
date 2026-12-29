@@ -27,8 +27,10 @@ async function writeModule(name, code) {
 }
 
 async function buildPage() {
-  const script = await pack("page/main.ts", { target: "safari17" });
-  if (/<\/script|<!--/i.test(script)) {
+  const packed = await pack("page/main.ts", { target: "safari17" });
+  // The start of an HTML comment, which the Markdown parser looks for, in the words of a script.
+  const script = packed.replaceAll("<!--", "\\x3C!--");
+  if (/<\/script/i.test(script)) {
     throw new Error("The page's script would end its own <script>.");
   }
   // Without a maximum scale, iOS zooms in on text smaller than 16px when the cursor goes there.

@@ -7,13 +7,14 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { readBaseText } from "./base.ts";
+import { isInRepository, readBaseText } from "./base.ts";
 
 const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
 const long = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join("");
@@ -141,4 +142,16 @@ test("leaves the repository alone", async (t) => {
   assert.equal(await readBaseText(join(repo.main, "src", "new.jl")), "");
   assert.deepEqual(readFileSync(index), before);
   assert.equal(existsSync(monitor), false);
+});
+
+test("tells whether a file is in a repository, also behind a link", async (t) => {
+  const { root, main, file } = repository(t);
+  const outside = join(root, "outside.jl");
+  writeFileSync(outside, "");
+  symlinkSync(join(main, "src"), join(root, "linked"));
+  writeFileSync(join(main, "ignored.log"), "");
+  assert.equal(await isInRepository(file), true);
+  assert.equal(await isInRepository(join(main, "ignored.log")), true);
+  assert.equal(await isInRepository(join(root, "linked", "a[1].jl")), true);
+  assert.equal(await isInRepository(outside), false);
 });

@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
-import { Compartment, type Extension, type TransactionSpec } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, type TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin } from "@codemirror/view";
 import { currentMatch } from "./search";
 
@@ -27,6 +27,13 @@ export function editing(onSave: () => void): Extension {
     aboveKeyboard,
   ];
 }
+
+/** Leaves the text to be read, searched and copied, with the keys for that but no keyboard. */
+export const locked: Extension = [
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+  EditorView.contentAttributes.of({ tabindex: "0" }),
+];
 
 /**
  * Changes the text without a way back. Undoing the edits from before would take back pieces of text

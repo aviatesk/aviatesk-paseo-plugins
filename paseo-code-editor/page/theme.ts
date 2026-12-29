@@ -22,6 +22,8 @@ const severityColors = {
   dark: { error: "#f4606c", warning: "#e5b567" },
 };
 
+const monospace = "ui-monospace, SFMono-Regular, Menlo, monospace";
+
 function highlightStyle(colors: Record<SyntaxRole, string>) {
   return HighlightStyle.define(syntaxRoles.map(({ tag, role }) => ({ tag, color: colors[role] })));
 }
@@ -40,17 +42,18 @@ export function editorTheme(theme: PageTheme): Extension {
   const appearance = dark ? "dark" : "light";
   const { added, modified, deleted } = changeColors[appearance];
   const { error, warning } = severityColors[appearance];
+  const colors = syntaxColors[appearance];
   return [
     EditorView.theme(
       {
         "&": {
           height: "100%",
           backgroundColor: theme.background,
-          color: syntaxColors[appearance].plain,
+          color: colors.plain,
           fontSize: `${theme.fontSize.code}px`,
         },
         ".cm-scroller": {
-          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+          fontFamily: monospace,
           lineHeight: "1.45",
         },
         "&.cm-focused": { outline: "none" },
@@ -98,15 +101,85 @@ export function editorTheme(theme: PageTheme): Extension {
           color: theme.foreground,
           boxShadow: "0 2px 8px #00000033",
         },
-        ".cm-messages": {
+        ".cm-asked": { borderRadius: "3px", backgroundColor: theme.highlight },
+        // Where there is less room, the texts get shorter, and the way to the definition stays.
+        ".cm-popup, .cm-tooltip-hover": {
+          display: "flex",
+          flexDirection: "column",
           boxSizing: "border-box",
           maxWidth: "min(92vw, 520px)",
+          font: `${theme.fontSize.base}px/1.4 system-ui, sans-serif`,
+          overflowWrap: "anywhere",
+        },
+        // What the mouse shows about a place comes in several of them, which share the room.
+        ".cm-popup.cm-tooltip-section": { display: "contents" },
+        ".cm-popup > *": { boxSizing: "border-box", flexShrink: 0, padding: "8px 12px" },
+        ".cm-popup > :not(:first-child), .cm-tooltip-section:not(:first-child) > :first-child": {
+          borderTop: `1px solid ${theme.border}`,
+        },
+        ".cm-popup > .cm-messages, .cm-popup > .cm-docs, .cm-popup > .cm-definitions": {
+          flexShrink: 1,
           maxHeight: "40vh",
           overflowY: "auto",
-          padding: "8px 12px",
-          font: `${theme.fontSize.base}px/1.4 system-ui, sans-serif`,
-          whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere",
+        },
+        ".cm-popup > .cm-docs": { flexShrink: 1000 },
+        // Leaves room for the documentation.
+        ".cm-popup:has(.cm-docs) .cm-messages, .cm-tooltip-hover:has(.cm-docs) .cm-messages": {
+          maxHeight: "20vh",
+        },
+        ".cm-messages": { whiteSpace: "pre-wrap" },
+        ".cm-note": { color: theme.mutedForeground },
+        ".cm-docs > :first-child": { marginTop: 0 },
+        ".cm-docs > :last-child": { marginBottom: 0 },
+        ".cm-docs p, .cm-docs ul, .cm-docs ol, .cm-docs pre, .cm-docs blockquote": {
+          margin: "8px 0",
+        },
+        ".cm-docs h4": { margin: "12px 0 8px", fontSize: "inherit" },
+        ".cm-docs ul, .cm-docs ol": { paddingLeft: "20px" },
+        ".cm-docs li > p": { margin: "4px 0" },
+        ".cm-docs blockquote": {
+          paddingLeft: "10px",
+          borderLeft: `2px solid ${theme.border}`,
+        },
+        ".cm-docs hr": { border: "none", borderTop: `1px solid ${theme.border}` },
+        ".cm-docs code, .cm-docs pre, .cm-definitions .cm-definition-title": {
+          fontFamily: monospace,
+          fontSize: `${theme.fontSize.code}px`,
+        },
+        ".cm-docs code": { backgroundColor: theme.highlight, borderRadius: "3px" },
+        // Long signatures wrap, and sessions and tables scroll.
+        ".cm-docs pre": { whiteSpace: "pre", overflowX: "auto" },
+        ".cm-docs pre:first-child": { whiteSpace: "pre-wrap" },
+        ".cm-definitions": { padding: "4px 0" },
+        ".cm-popup button": {
+          display: "block",
+          boxSizing: "border-box",
+          width: "100%",
+          padding: "6px 12px",
+          border: "none",
+          background: "none",
+          color: "inherit",
+          font: "inherit",
+          textAlign: "left",
+          touchAction: "manipulation",
+        },
+        ".cm-popup .cm-definition-link": {
+          display: "flex",
+          justifyContent: "space-between",
+          gap: "12px",
+          padding: "10px 12px",
+          color: colors.function,
+        },
+        ".cm-definition-title": {
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        },
+        ".cm-definition-link .cm-definition-title": { flex: "none" },
+        ".cm-definition-place": {
+          minWidth: 0,
+          color: theme.mutedForeground,
+          fontSize: `${theme.fontSize.sm}px`,
         },
         ".cm-message-code": { color: theme.mutedForeground, fontSize: `${theme.fontSize.sm}px` },
         ".cm-message:not(:first-child)": { marginTop: "8px" },
@@ -212,10 +285,12 @@ export function editorTheme(theme: PageTheme): Extension {
           ".cm-bar button": { width: "21px" },
           ".cm-bar .cm-bar-group button": { minWidth: "21px" },
           ".cm-bar svg": { width: "14px", height: "14px", strokeWidth: 1.5 },
+          ".cm-popup .cm-definition-link": { padding: "6px 12px" },
+          ".cm-popup button:hover": { backgroundColor: theme.highlight },
         },
       },
       { dark },
     ),
-    syntaxHighlighting(highlightStyle(syntaxColors[appearance])),
+    syntaxHighlighting(highlightStyle(colors)),
   ];
 }

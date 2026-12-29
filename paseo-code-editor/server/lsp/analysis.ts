@@ -1,8 +1,11 @@
 import { setTimeout as wait } from "node:timers/promises";
 import type { Diagnostic, Status } from "../../shared/diagnostics.ts";
+import type { SymbolInfo } from "../../shared/symbols.ts";
+import type { Position } from "./excerpt.ts";
 import { entryFiles, jetls, juliaFiles } from "./julia.ts";
 import { LanguageServer } from "./language-server.ts";
 import { SourceFiles } from "./source-files.ts";
+import { NOTHING } from "./symbols.ts";
 import { withZedSettings } from "./zed-settings.ts";
 
 /** How often the disk is compared. For a project of 1,000 files it takes about 30 ms. */
@@ -52,6 +55,15 @@ export class Analysis {
   /** Has the file and its package analyzed as well, from the next look at the disk on. */
   view(path: string) {
     this.viewed.add(path);
+  }
+
+  /** Whether the server can be asked about the names in the file. */
+  canLookUp(path: string): boolean {
+    return this.server?.hasOpen(path) ?? false;
+  }
+
+  async lookUp(path: string, position: Position, code: string): Promise<SymbolInfo> {
+    return this.server?.lookUp(path, position, code) ?? NOTHING;
   }
 
   answer(id: string, action: string | null) {

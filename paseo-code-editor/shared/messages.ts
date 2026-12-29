@@ -1,5 +1,6 @@
 /** Messages between the panel, which runs in the app, and the editor's page in its HtmlFrame. */
-import type { DiagnosticsOfFile, Severity } from "./diagnostics";
+import type { DiagnosticsInText, Severity } from "./diagnostics";
+import type { SymbolInfo } from "./symbols";
 
 export interface PageTheme {
   background: string;
@@ -27,9 +28,15 @@ export type MessageToPage =
     }
   /** The text to mark changes against. Null marks none. */
   | { type: "compare"; base: string | null }
-  | { type: "diagnose"; found: DiagnosticsOfFile }
+  | { type: "diagnose"; found: DiagnosticsInText }
   /** The kinds of diagnostics to leave out. */
   | { type: "hide"; severities: Severity[] }
+  /** Whether the page can ask about names. */
+  | { type: "allow"; lookUps: boolean }
+  /** The answer to the question with this number. */
+  | { type: "looked up"; id: number; info: SymbolInfo }
+  /** Whether the text is only there to be read. */
+  | { type: "lock"; isLocked: boolean }
   | { type: "restyle"; theme: PageTheme }
   | { type: "reveal"; lineStart: number; lineEnd: number };
 
@@ -43,4 +50,8 @@ export type MessageFromPage =
   /** The user is done with an edit. */
   | { type: "save" }
   /** The user has shown or hidden a kind of diagnostics. These are all that are hidden now. */
-  | { type: "hidden"; severities: Severity[] };
+  | { type: "hidden"; severities: Severity[] }
+  /** Asks what is at the place, which counts from 1. `code` is the whole line. */
+  | { type: "look up"; id: number; line: number; column: number; code: string }
+  /** Opens another file, whose path can be relative to the folder of the workspace. */
+  | { type: "open"; path: string; line: number };

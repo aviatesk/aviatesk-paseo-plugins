@@ -8,11 +8,14 @@ import type {
   DiagnosticsOfFile,
   Status,
 } from "../../shared/diagnostics.ts";
+import type { SymbolInfo } from "../../shared/symbols.ts";
 import { Analysis } from "./analysis.ts";
+import type { Position } from "./excerpt.ts";
 import { FileViewer } from "./file-viewer.ts";
 import { LogFile } from "./log-file.ts";
 import { pathInside } from "./path-inside.ts";
 import { type AnalyzedFolder, searchFolder } from "./search.ts";
+import { NOTHING } from "./symbols.ts";
 
 /** Opening the tab again soon must not start all over. */
 const IDLE_MS = 10 * 60_000;
@@ -66,8 +69,7 @@ export class Workspaces {
     push: (event: DiagnosticsOfFile) => void,
   ): Promise<() => void> {
     const root = await realpath(cwd);
-    // Git lists a link to a file by its own name, but nothing behind a link to a folder.
-    const file = pathInside(root, join(await realpath(dirname(path)), basename(path)));
+    const file = await fileIn(root, path);
     if (file === null) return () => {};
     const viewer = new FileViewer(root, file, push);
     this.fileViewers.add(viewer);
@@ -78,6 +80,14 @@ export class Workspaces {
       this.fileViewers.delete(viewer);
       this.open.get(root)?.removeFileViewer(viewer);
     };
+  }
+
+  /** Asks the server of the folder, if there is one, about the place in the file, in a line `code`. */
+  async lookUp(cwd: string, path: string, position: Position, code: string): Promise<SymbolInfo> {
+    const root = await realpath(cwd);
+    const file = await fileIn(root, path);
+    if (file === null) return NOTHING;
+    return this.open.get(root)?.lookUp(file, position, code) ?? NOTHING;
   }
 
   async restart(cwd: string) {
@@ -116,6 +126,12 @@ export class Workspaces {
     await Promise.all(this.closing);
     await rm(this.logFolder, { recursive: true, force: true });
   }
+}
+
+/** The path relative to the folder, or null for a file outside of it. */
+async function fileIn(root: string, path: string): Promise<string | null> {
+  // Git lists a link to a file by its own name, but nothing behind a link to a folder.
+  return pathInside(root, join(await realpath(dirname(path)), basename(path)));
 }
 
 /** Shares an analysis between its viewers, and stops it some time after the last one has left. */
@@ -186,6 +202,10 @@ class Workspace implements AnalyzedFolder {
     this.analysis.answer(id, action);
   }
 
+  lookUp(path: string, position: Position, code: string): Promise<SymbolInfo> {
+    return this.analysis.lookUp(path, position, code);
+  }
+
   close() {
     this.viewers.clear();
     for (const viewer of this.fileViewers) viewer.show();
@@ -249,8 +269,9 @@ class Workspace implements AnalyzedFolder {
 
   /** What a server has left behind when it failed stays in the list, but nothing corrects it. */
   private update(viewer: FileViewer) {
-    const hasFailed = this.analysis.status.phase === "failed";
-    viewer.show(hasFailed ? [] : this.diagnostics.get(viewer.path));
+    const { path } = viewer;
+    if (this.analysis.status.phase === "failed") viewer.show();
+    else viewer.show(this.diagnostics.get(path), this.analysis.canLookUp(path));
   }
 
   private everything(): DiagnosticsEvent {

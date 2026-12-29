@@ -11,16 +11,12 @@ import {
 } from "@codemirror/view";
 import type { Severity } from "../shared/diagnostics";
 import { changesIn, nextChange, previousChange } from "./changes";
-import {
-  diagnosticsIn,
-  hiddenIn,
-  nextDiagnostic,
-  previousDiagnostic,
-  toggleSeverity,
-} from "./diagnostics";
+import { nextDiagnostic, previousDiagnostic } from "./diagnostic-jumps";
+import { diagnosticsIn, hiddenIn, toggleSeverity } from "./diagnostics";
 import type { LineChange } from "./line-changes";
 import { goToLines, startOnScreen } from "./reveal";
 import { currentMatch, nextMatch, previousMatch, search, searchResults } from "./search";
+import { canGoBack, goBack } from "./trail";
 
 type Mode = "position" | "search" | "line";
 
@@ -94,6 +90,10 @@ function shorten(count: number): string {
 }
 
 function positionContent(view: EditorView, open: (mode: Mode) => void): Content {
+  const back = button("Back to where the jump started", icons.back, () => goBack(view));
+  const readOnly = label();
+  readOnly.textContent = "Read-only";
+
   const line = label("");
   const lines = label("");
   const position = label("cm-bar-label cm-bar-position");
@@ -129,6 +129,10 @@ function positionContent(view: EditorView, open: (mode: Mode) => void): Content 
     line.textContent = `Ln ${doc.lineAt(selection.main.head).number}`;
     lines.textContent = `/ ${doc.lines}`;
   }
+  function showAccess() {
+    back.hidden = !canGoBack(view.state);
+    readOnly.hidden = !view.state.readOnly;
+  }
   function showDiagnostics() {
     const places = diagnosticsIn(view.state);
     const hidden = hiddenIn(view.state);
@@ -152,17 +156,21 @@ function positionContent(view: EditorView, open: (mode: Mode) => void): Content 
     forChanges.hidden = changes.length === 0;
   }
   showPosition();
+  showAccess();
   showDiagnostics();
   showChanges();
   return {
     elements: [
+      back,
       position,
+      readOnly,
       forDiagnostics,
       forChanges,
       button("Find", icons.search, () => open("search")),
     ],
     update: ({ docChanged, selectionSet, startState, state }) => {
       if (docChanged || selectionSet) showPosition();
+      showAccess();
       if (diagnosticsIn(startState) !== diagnosticsIn(state)) showDiagnostics();
       if (changesIn(startState) !== changesIn(state)) showChanges();
     },
@@ -307,6 +315,7 @@ const icons = {
   // Unlike the arrows, which go through the changes.
   previousDiagnostic: "m18 15-6-6-6 6",
   nextDiagnostic: "m6 9 6 6 6-6",
+  back: "m12 19-7-7 7-7M19 12H5",
   close: "M18 6 6 18M6 6l12 12",
 };
 

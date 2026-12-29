@@ -36,10 +36,15 @@ export function lineAt(state: EditorState, number: number) {
 /** Where the cursor is, or the top of the screen when the cursor is not on it. */
 export function startOnScreen(view: EditorView): number {
   const { head } = view.state.selection.main;
-  const { left, top, bottom } = view.scrollDOM.getBoundingClientRect();
-  const cursor = view.coordsAtPos(head);
-  if (cursor && cursor.top >= top && cursor.bottom <= bottom) return head;
+  if (isOnScreen(view, head)) return head;
+  const { left, top } = view.scrollDOM.getBoundingClientRect();
   return view.posAtCoords({ x: left, y: top }, false);
+}
+
+export function isOnScreen(view: EditorView, position: number): boolean {
+  const { top, bottom } = view.scrollDOM.getBoundingClientRect();
+  const place = view.coordsAtPos(position);
+  return place !== null && place.top >= top && place.bottom <= bottom;
 }
 
 /** Reveals the lines and moves the cursor there. */

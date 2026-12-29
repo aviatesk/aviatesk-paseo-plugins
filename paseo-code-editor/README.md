@@ -42,6 +42,12 @@ A code editor for [Paseo](https://paseo.sh) that also works on the phone. Paseo 
 - The server starts when you open the tab. It stops once neither the tab nor a Julia file in this editor has been on screen for 10 minutes, or when you archive the last workspace of the folder. "Restart" is at the top of the tab, and "Restart language server" in the Command Center.
 - If the project sets how [Zed](https://zed.dev) starts JETLS (`lsp.jetls` in `.zed/settings.json`), the server is started in the same way.
 
+**Documentation and definitions**: once the tab has started the server, this editor also shows the type and the documentation of the name under the mouse. On the phone, tap the name, which leaves the keyboard away; a second tap edits the text. While you are editing, a tap only moves the cursor.
+
+- "Go to definition" below the documentation opens the definition in this editor. When there are several, it offers a list. `Cmd+click` (`Ctrl+click` outside macOS), `F12` and `Alt+Enter` go there without the documentation, which `Ctrl+Cmd+H` shows for the name at the cursor on a Mac.
+- After a jump within the file, the arrow at the left end of the bar goes back, as does `Ctrl+Alt+←`. Other files open on top, so close them to go back.
+- Files outside the workspace that are in no Git repository, such as installed packages and Julia's own files, are read-only, since Paseo would replace even files that are protected from being written. Names in files outside the workspace are not looked up.
+
 Like in any editor, JETLS loads the code of the project, so open the tab only in a checkout that you trust.
 
 **Code blocks in the chat**: Julia and TOML, only in the phone app, where Paseo leaves them plain. This needs a Paseo later than 0.22.4; older versions keep their own blocks. A block gets its colors once it is complete, and blocks over 10,000 characters stay plain, as coloring them would freeze the app for a moment.
@@ -83,7 +89,7 @@ paseo plugin install "$PWD"
 `npm run build` packs the editor's page and the grammars into `client/*.gen.ts`, which Paseo loads and Git ignores. After a change:
 
 ```sh
-npm test            # saving, conflicts, highlighting, changes and diagnostics
+npm test            # saving, conflicts, highlighting, changes and the language server
 npm run test:page   # the editor in a browser, as on the phone and on a desktop; also builds
 npm run typecheck   # also builds
 paseo plugin reload paseo-code-editor

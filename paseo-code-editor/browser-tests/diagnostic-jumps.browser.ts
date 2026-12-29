@@ -85,6 +85,7 @@ onDevices(["phone", "desktop"], (editor) => {
     await becomes(messages, [["Second"]]);
     await send({ type: "reveal", lineStart: 28, lineEnd: 28 });
     await becomes(messages, []);
+    await becomes(editor.line, 28);
 
     await press(previous);
     await becomes(async () => (await messages()).length, 1);

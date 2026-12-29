@@ -7,6 +7,9 @@
 //   # crash: <message>     it prints the message and ends
 //   # print: <message>     it prints the message where only the protocol belongs
 //
+// Asked about a word, it answers with the word itself, and the lines in open files that say
+// "# defines: <word>". Asked about "fail" or "hang", it does that.
+//
 // It takes FAKE_START_MS until it is ready.
 import { appendFileSync } from "node:fs";
 
@@ -48,6 +51,24 @@ function analyze(uri, text) {
   progress({ kind: "end" });
 }
 
+/** The texts of the open files. */
+const texts = new Map();
+
+function wordAt({ textDocument, position: { line, character } }) {
+  const content = texts.get(textDocument.uri).split("\n")[line];
+  return /\w*$/.exec(content.slice(0, character))[0] + /^\w*/.exec(content.slice(character))[0];
+}
+
+function definitionsOf(word) {
+  if (!word) return [];
+  return [...texts].flatMap(([uri, text]) =>
+    text.split("\n").flatMap((content, line) => {
+      if (!content.includes(`# defines: ${word}`)) return [];
+      return [{ uri, range: { start: { line, character: 2 }, end: { line, character: 3 } } }];
+    }),
+  );
+}
+
 function receive(message) {
   appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(message)}\n`);
   const { id, method, params } = message;
@@ -56,9 +77,18 @@ function receive(message) {
     setTimeout(answer, process.env.FAKE_START_MS ?? 0, { capabilities: {} });
   else if (method === "shutdown") answer(null);
   else if (method === "exit") process.stderr.write("Goodbye\n", () => process.exit(0));
-  else if (method === "textDocument/didOpen")
+  else if (method === "textDocument/didOpen") {
+    texts.set(params.textDocument.uri, params.textDocument.text);
     analyze(params.textDocument.uri, params.textDocument.text);
-  else if (method === "textDocument/didSave") analyze(params.textDocument.uri, params.text);
+  } else if (method === "textDocument/didChange")
+    texts.set(params.textDocument.uri, params.contentChanges[0].text);
+  else if (method === "textDocument/hover" || method === "textDocument/definition") {
+    const word = wordAt(params);
+    if (word === "hang") return;
+    if (word === "fail") send({ id, error: { code: 1, message: "I do not know" } });
+    else if (method === "textDocument/definition") answer(definitionsOf(word));
+    else answer(word ? { contents: { kind: "markdown", value: word } } : null);
+  } else if (method === "textDocument/didSave") analyze(params.textDocument.uri, params.text);
 }
 
 let received = Buffer.alloc(0);

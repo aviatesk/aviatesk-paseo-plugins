@@ -7,10 +7,12 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { pageHtml } from "../client/page.gen.ts";
 import type { Diagnostic, Severity } from "../shared/diagnostics.ts";
 import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages.ts";
+import type { SymbolInfo } from "../shared/symbols.ts";
 
 declare global {
   interface Window {
     received: MessageFromPage[];
+    answer(question: MessageFromPage): void;
   }
 }
 
@@ -35,9 +37,15 @@ const app = `<!doctype html>
 <style>iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: none; }</style>
 <script>
   window.received = [];
-  window.addEventListener("message", ({ data }) => window.received.push(data));
+  window.addEventListener("message", ({ data }) => {
+    window.received.push(data);
+    if (data.type === "look up") window.answer(data);
+  });
 </script>
 <iframe sandbox="allow-scripts" srcdoc="${srcdoc}"></iframe>`;
+
+/** What the panel answers in the running test. */
+let answers: ((question: MessageOf<"look up">) => SymbolInfo) | undefined;
 
 type MessageOf<Type> = Extract<MessageFromPage, { type: Type }>;
 export type Editor = ReturnType<typeof driver>;
@@ -59,20 +67,25 @@ export function onDevices(names: (keyof typeof devices)[], tests: (editor: Edito
         page = await (await browser.newContext(devices[name])).newPage();
         page.setDefaultTimeout(5000);
         page.on("pageerror", (error) => errors.push(error));
+        await page.exposeFunction("answer", (question: MessageOf<"look up">) => {
+          const info = answers?.(question);
+          if (info) return editor.send({ type: "looked up", id: question.id, info });
+        });
         await page.route(APP, (route) => route.fulfill({ contentType: "text/html", body: app }));
       });
       after(() => browser?.close());
 
       beforeEach(async () => {
         errors = [];
+        answers = undefined;
         await page.setViewportSize(devices[name].viewport);
         await page.mouse.move(0, 0);
-        await page.goto(APP);
-        await page.waitForFunction(() => window.received.some(({ type }) => type === "ready"));
+        await editor.load();
       });
       afterEach(() => assert.deepEqual(errors, []));
 
-      tests(driver(() => page, name === "phone"));
+      const editor = driver(() => page, name === "phone");
+      tests(editor);
     });
   }
 }
@@ -131,12 +144,25 @@ function driver(getPage: () => Page, hasTouch: boolean) {
     button,
     press,
 
+    /** Starts with a new page, also after another one, as iOS does to save memory. */
+    async load() {
+      await getPage().goto(APP);
+      await getPage().waitForFunction(() => window.received.some(({ type }) => type === "ready"));
+    },
+
     keyboard: () => getPage().keyboard,
     resize: (width: number, height: number) => getPage().setViewportSize({ width, height }),
 
     /** Opens the file, or replaces its text as a change on disk does. */
     show: (text: string, fileExtension = "jl") =>
       send({ type: "show", fileExtension, text, version: ++version, theme, topLine: 1 }),
+
+    /** Answers every question about a name from now on. Without an answer, the page waits. */
+    allowLookUps: async (answer?: (question: MessageOf<"look up">) => SymbolInfo) => {
+      await getPage().evaluate(() => window.received.splice(0));
+      answers = answer;
+      await send({ type: "allow", lookUps: true });
+    },
 
     /** What the page has told the panel. */
     posted: <Type extends MessageFromPage["type"]>(type: Type) =>
@@ -155,10 +181,10 @@ function driver(getPage: () => Page, hasTouch: boolean) {
       else await getPage().mouse.move(x + right, y, { steps: 3 });
     },
 
-    async click(text: string) {
+    async click(text: string, { right = 0 } = {}) {
       const { x, y } = await middleOf(text);
-      if (hasTouch) await getPage().touchscreen.tap(x, y);
-      else await getPage().mouse.click(x, y);
+      if (hasTouch) await getPage().touchscreen.tap(x + right, y);
+      else await getPage().mouse.click(x + right, y);
     },
 
     movePointerAway: () => getPage().mouse.move(0, 0),
@@ -208,6 +234,14 @@ function driver(getPage: () => Page, hasTouch: boolean) {
           [...box.querySelectorAll(".cm-message")].map(({ textContent }) => textContent!),
         );
       }),
+
+    /** What the popups say, each part on lines of its own. */
+    popups: () =>
+      frame().evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".cm-popup")].map((popup) =>
+          [...popup.children].map((part) => (part as HTMLElement).innerText.replace(/\n+/g, "\n")),
+        ),
+      ),
 
     /** The texts of the elements that can be seen in full. */
     visible: (selector: string) =>

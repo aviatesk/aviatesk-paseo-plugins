@@ -1,5 +1,5 @@
 import { ChangeSet, type Line, Text } from "@codemirror/state";
-import type { Diagnostic, DiagnosticsOfFile } from "../shared/diagnostics";
+import type { Diagnostic, DiagnosticsInText } from "../shared/diagnostics";
 import { difference } from "./difference.ts";
 
 /** Where a diagnostic applies, which is never empty. */
@@ -15,7 +15,7 @@ export interface Findings {
   places: readonly Place[];
 }
 
-export function findingsOf({ diagnostics, text }: DiagnosticsOfFile): Findings {
+export function findingsOf({ diagnostics, text }: DiagnosticsInText): Findings {
   const doc = Text.of(text.split(/\r\n?|\n/));
   const normalized = doc.toString();
   const places = diagnostics.flatMap((diagnostic) => {

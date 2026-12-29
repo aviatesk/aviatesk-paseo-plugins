@@ -218,13 +218,14 @@ suite("diagnostics", { concurrency: true }, () => {
     // Only the tab starts a server.
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(count("initialize"), 0);
-    assert.deepEqual([...editor.events], [{ diagnostics: [], text: "" }]);
+    assert.deepEqual([...editor.events], [{ diagnostics: [], text: "", canLookUp: false }]);
 
     const tab = await view(t, workspaces, folder);
     // Files that were on screen only for a moment count, too.
     (await edit(t, workspaces, folder, "Brief/src/part.jl")).leave();
-    await until(() => editor.events.length === 2);
-    const [{ line, column, message, excerpt }] = editor.events[1].diagnostics;
+    await until(() => editor.messages() === "viewed");
+    const first = editor.events.at(-1)!;
+    const [{ line, column, message, excerpt }] = first.diagnostics;
     assert.deepEqual(
       { line, column, message, excerpt },
       {
@@ -232,7 +233,7 @@ suite("diagnostics", { concurrency: true }, () => {
         excerpt: undefined,
       },
     );
-    assert.equal(editor.events[1].text, "\nf() # problem: viewed\n");
+    assert.equal(first.text, "\nf() # problem: viewed\n");
     const files = ["Brief", "Viewed"].flatMap((name) => [
       `${name}/src/Inner.jl`,
       `${name}/src/part.jl`,
@@ -268,6 +269,66 @@ suite("diagnostics", { concurrency: true }, () => {
     editor.leave();
     await until(() => count("exit") === 2);
     assert.equal(count("initialize"), 2);
+  });
+
+  test("looks up names, in the text that is on disk by then", async (t) => {
+    const { folder, workspaces, write, commit } = project(t);
+    write("src/part.jl", "  part = 1 # defines: part\n");
+    write("src/other.jl", "\n\n  part = 2 # defines: part\n");
+    commit();
+    const editor = await edit(t, workspaces, folder, "src/part.jl");
+    const other = await edit(t, workspaces, folder, "src/other.jl");
+    const canLookUp = () => [editor, other].every(({ events }) => events.at(-1)!.canLookUp);
+    /** Asks as an editor does that shows what is on disk. */
+    const lookUp = (line: number, character: number, path = "src/part.jl") => {
+      const file = join(folder, path);
+      const code = existsSync(file) ? readFileSync(file, "utf8").split("\n")[line] : "";
+      return workspaces.lookUp(folder, file, { line, character }, code);
+    };
+    const nothing = { docs: "", definitions: [] };
+    assert.deepEqual(await lookUp(0, 2), nothing);
+
+    const tab = await view(t, workspaces, folder);
+    await until(canLookUp);
+    const definitions = [
+      { path: "src/part.jl", line: 1, code: "part = 1 # defines: part", isHere: true },
+      { path: "src/other.jl", line: 3, code: "part = 2 # defines: part", isHere: false },
+    ].map((place) => ({ ...place, column: 3, isAsked: false }));
+    assert.deepEqual(await lookUp(0, 4), { docs: "part", definitions });
+    // The start of the name, which is all that the server gives as the place.
+    definitions[0].isAsked = true;
+    assert.deepEqual(await lookUp(0, 2), { docs: "part", definitions });
+
+    // Asked right after a change, before the next look at the disk.
+    write("src/part.jl", "fail\nhang\nnew(part)\n");
+    assert.deepEqual(await lookUp(2, 0), { docs: "new", definitions: [] });
+    assert.deepEqual(await lookUp(2, 5), { docs: "part", definitions: [definitions[1]] });
+    write("src/other.jl", "  part = 2 # defines: part\n");
+    const moved = { ...definitions[1], line: 1 };
+    assert.deepEqual(await lookUp(2, 5), { docs: "part", definitions: [moved] });
+    // The editor does not show the change yet.
+    const place = { line: 2, character: 5 };
+    const file = join(folder, "src/part.jl");
+    assert.deepEqual(await workspaces.lookUp(folder, file, place, "old(part)"), nothing);
+    assert.deepEqual(await lookUp(2, 9), nothing);
+    assert.deepEqual(await lookUp(0, 0), nothing);
+    const log = tab.status().log!;
+    await until(() => readFileSync(log, "utf8").includes("hover failed: I do not know"));
+    assert.deepEqual(await lookUp(0, 0, "src/unopened.jl"), nothing);
+    assert.deepEqual(await lookUp(0, 0, "../Other.jl"), nothing);
+
+    // The end of the server answers what is left.
+    const left = lookUp(1, 0);
+    await workspaces.restart(folder);
+    assert.equal(canLookUp(), false);
+    assert.deepEqual(await left, nothing);
+    assert.doesNotMatch(readFileSync(log, "utf8"), /has ended/);
+    await until(canLookUp);
+
+    rmSync(join(folder, "src/part.jl"));
+    await until(() => !editor.events.at(-1)!.canLookUp);
+    assert.deepEqual(await lookUp(0, 0), nothing);
+    assert.equal(other.events.at(-1)!.canLookUp, true);
   });
 
   test("passes on what the server asks", async (t) => {

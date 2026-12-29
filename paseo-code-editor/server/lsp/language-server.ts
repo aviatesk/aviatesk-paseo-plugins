@@ -6,10 +6,12 @@ import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
 import { type Diagnostic, SEVERITIES, type Status } from "../../shared/diagnostics.ts";
+import type { SymbolInfo } from "../../shared/symbols.ts";
 import { Connection } from "./connection.ts";
 import { excerptAt, type Position } from "./excerpt.ts";
 import { pathInside } from "./path-inside.ts";
 import type { FileChange } from "./source-files.ts";
+import { definitionsOf, docsOf, NOTHING, splitLines } from "./symbols.ts";
 
 export interface ServerCommand {
   /** Its key in the settings of editors, and the section of its own settings. */
@@ -76,6 +78,8 @@ const CAPABILITIES = {
   textDocument: {
     synchronization: { didSave: true },
     publishDiagnostics: { codeDescriptionSupport: true },
+    hover: { contentFormat: ["markdown", "plaintext"] },
+    definition: {},
   },
 };
 
@@ -130,14 +134,15 @@ export class LanguageServer {
           : cause.message,
       ),
     );
-    this.child.once("close", (code, signal) =>
+    this.child.once("close", (code, signal) => {
       this.end(
         `${server.name} ended (${signal ?? `exit code ${code}`}).\n\n${this.lastWords()}`.trim(),
-      ),
-    );
+      );
+      this.connection.close();
+    });
   }
 
-  /** Stays pending when the server ends before it is ready. */
+  /** Fails when the server ends before it is ready. */
   async initialize(): Promise<void> {
     const uri = this.uriOf("");
     await this.connection.request("initialize", {
@@ -182,6 +187,36 @@ export class LanguageServer {
         text,
       },
     });
+    this.events.changed();
+  }
+
+  /** Whether the server can be asked about the file. */
+  hasOpen(path: string): boolean {
+    return this.state === "ready" && this.documents.has(path);
+  }
+
+  /**
+   * What the server knows about the place in an open file, as the files are on disk now. The place is
+   * somewhere else by then if its line does not say `code` any more.
+   */
+  async lookUp(path: string, position: Position, code: string): Promise<SymbolInfo> {
+    const refresh = async (path: string) => {
+      const text = await this.read(path);
+      if (text !== null && this.hasOpen(path)) this.replace(path, text);
+    };
+    // The definition can be in any of them.
+    await Promise.all([...this.documents.keys()].map(refresh));
+    if (!this.hasOpen(path)) return NOTHING;
+    if (splitLines(this.documents.get(path)!.text)[position.line] !== code) return NOTHING;
+    const params = { textDocument: { uri: this.uriOf(path) }, position };
+    const ask = (method: string) =>
+      this.connection.request(`textDocument/${method}`, params).catch((cause) => {
+        if (this.state === "ready") this.events.logged(`${method} failed: ${cause.message}\n`);
+        return null;
+      });
+    const [hover, locations] = await Promise.all([ask("hover"), ask("definition")]);
+    const definitions = await definitionsOf(this.root, path, position, locations);
+    return { docs: docsOf(hover), definitions };
   }
 
   /** Tells the server what has changed on disk. */
@@ -193,26 +228,33 @@ export class LanguageServer {
       changes: changes.map(({ path, kind }) => ({ uri: this.uriOf(path), type: SYNC_KINDS[kind] })),
     });
     opened.forEach(({ path }, i) => {
-      const uri = this.uriOf(path);
       const text = texts[i];
-      if (text === null) {
-        this.documents.delete(path);
-        this.connection.notify("textDocument/didClose", { textDocument: { uri } });
-        return;
-      }
-      const last = this.documents.get(path)!;
-      // Changed before it was opened, or written again as it was.
-      if (last.text === text) return;
-      const version = last.version + 1;
-      this.documents.set(path, { version, text });
-      this.connection.notify("textDocument/didChange", {
-        textDocument: { uri, version },
-        contentChanges: [{ text }],
-      });
-      this.connection.notify("textDocument/didSave", { textDocument: { uri }, text });
+      if (text === null) this.closeDocument(path);
+      else this.replace(path, text);
     });
     // The server does not send a file again whose diagnostics stay the same, but its code is shown.
     for (const { path } of changes) if (this.published.has(path)) this.updateDiagnostics(path);
+  }
+
+  private closeDocument(path: string) {
+    this.documents.delete(path);
+    this.connection.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(path) } });
+    this.events.changed();
+  }
+
+  /** Gives the server the text of an open file, as if an editor had saved it. */
+  private replace(path: string, text: string) {
+    const last = this.documents.get(path)!;
+    // Changed before it was opened, or written again as it was.
+    if (last.text === text) return;
+    const uri = this.uriOf(path);
+    const version = last.version + 1;
+    this.documents.set(path, { version, text });
+    this.connection.notify("textDocument/didChange", {
+      textDocument: { uri, version },
+      contentChanges: [{ text }],
+    });
+    this.connection.notify("textDocument/didSave", { textDocument: { uri }, text });
   }
 
   /** Ends the server, by force if it takes too long. */
@@ -347,7 +389,7 @@ export class LanguageServer {
   /** At once, so that the diagnostics stay in the order in which they came. */
   private linesOf(path: string): string[] {
     try {
-      return readFileSync(join(this.root, path), "utf8").split(/\r?\n/);
+      return splitLines(readFileSync(join(this.root, path), "utf8"));
     } catch {
       return [];
     }

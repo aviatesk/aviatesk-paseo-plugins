@@ -26,6 +26,12 @@ export async function readBaseText(path: string): Promise<string | null> {
   return listed.startsWith("?") ? "" : readRenamed(git, start, name);
 }
 
+/** Whether the file, or the one that it links to, is in the checkout of a repository. */
+export async function isInRepository(path: string): Promise<boolean> {
+  const git = gitIn(dirname(await realpath(path)));
+  return (await git("rev-parse", "--is-inside-work-tree"))?.trim() === "true";
+}
+
 /** The commit where the checkout and its base part, or the base itself if they share none. */
 export async function branchStart(git: Git): Promise<string | null> {
   const gitDir = await git("rev-parse", "--absolute-git-dir");

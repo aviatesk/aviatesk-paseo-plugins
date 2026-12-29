@@ -48,7 +48,7 @@ export class Connection {
     output.on("error", () => {});
   }
 
-  /** Stays pending when the server ends before it answers. */
+  /** Fails when the server ends before it answers. */
   request(method: string, params?: unknown): Promise<any> {
     const id = ++this.lastId;
     return new Promise((resolve, reject) => {
@@ -59,6 +59,12 @@ export class Connection {
 
   notify(method: string, params?: unknown) {
     this.send({ method, params });
+  }
+
+  /** To be called when the server has ended. */
+  close() {
+    for (const { reject } of this.pending.values()) reject(new Error("The server has ended"));
+    this.pending.clear();
   }
 
   private send(message: Message) {

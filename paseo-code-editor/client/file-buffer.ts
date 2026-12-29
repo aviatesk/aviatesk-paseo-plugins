@@ -34,8 +34,8 @@ export class FileBuffer {
   private isOpen = false;
   /** The disk may have a text that was not compared with this one yet. */
   private stale = false;
-  private reading = false;
-  private writing = false;
+  private reading: Promise<void> | null = null;
+  private writing: Promise<void> | null = null;
   /** The next text read replaces the edits. */
   private discardEdits = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,6 +94,20 @@ export class FileBuffer {
     else if (this.canSave() && !this.writing) void this.write(false);
   }
 
+  /**
+   * Saves without waiting for the pause. Tells whether the disk has the text then that the editor
+   * shows now.
+   */
+  async settle(): Promise<boolean> {
+    const { version } = this.state;
+    await this.reading;
+    // This can be the write of an older text.
+    await this.writing;
+    if (this.isOpen && this.canSave()) await (this.writing ?? this.write(false));
+    if (this.stale || this.reading || this.state.version !== version) return false;
+    return !this.state.modified && this.state.conflict === null;
+  }
+
   /** Settles a conflict with the text on disk. */
   reload() {
     this.discardEdits = true;
@@ -103,7 +117,7 @@ export class FileBuffer {
   /** Settles a conflict with the text in the editor. */
   overwrite() {
     // A read that is under way may still return the text from before.
-    this.stale = this.reading;
+    this.stale = this.reading !== null;
     void this.write(true);
   }
 
@@ -125,10 +139,13 @@ export class FileBuffer {
     this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS);
   }
 
-  private async read() {
+  private read(): Promise<void> {
     this.stale = true;
-    if (this.reading) return;
-    this.reading = true;
+    this.reading ??= this.readText();
+    return this.reading;
+  }
+
+  private async readText() {
     let text = "";
     try {
       // The file may change again while it is being read.
@@ -142,7 +159,7 @@ export class FileBuffer {
       this.stale = true;
       this.update({ error: messageOf(cause) });
     }
-    this.reading = false;
+    this.reading = null;
     this.discardEdits = false;
   }
 
@@ -161,9 +178,16 @@ export class FileBuffer {
     }
   }
 
-  private async write(force: boolean) {
+  private write(force: boolean): Promise<void> {
+    const writing = this.writeText(force).then(() => {
+      if (this.writing === writing) this.writing = null;
+    });
+    this.writing = writing;
+    return writing;
+  }
+
+  private async writeText(force: boolean) {
     const { text } = this;
-    this.writing = true;
     this.unconfirmed = text;
     try {
       await this.file.writeText(text, { force });
@@ -181,7 +205,6 @@ export class FileBuffer {
         this.update({ error: messageOf(cause) });
       }
     }
-    this.writing = false;
   }
 
   private update(change: Partial<BufferState>) {

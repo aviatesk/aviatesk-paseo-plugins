@@ -352,3 +352,56 @@ test("does not write any more once closed", async () => {
   await pause();
   assert.equal(file.disk, "agent\n");
 });
+
+test("saves at once when something needs the text on disk", async () => {
+  assert.equal(await buffer.settle(), true);
+  assert.equal(file.writes, 0);
+  type("two\n");
+  assert.equal(await buffer.settle(), true);
+  assert.equal(file.disk, "two\n");
+
+  // An edit made during a save takes another one.
+  const finish = slowDown();
+  type("three\n");
+  buffer.save();
+  type("four\n");
+  const settled = buffer.settle();
+  await finish();
+  assert.equal(await settled, true);
+  assert.equal(file.disk, "four\n");
+  assert.equal(file.writes, 3);
+  assert.deepEqual({ ...buffer.getState(), version: 0 }, { ...clean, version: 0 });
+});
+
+test("tells when the text cannot be on disk", async () => {
+  type("two\n");
+  file.offline = true;
+  assert.equal(await buffer.settle(), false);
+  file.offline = false;
+  buffer.save();
+  await setImmediate();
+  file.change("an agent's\n");
+  await setImmediate();
+  assert.equal(buffer.getState().conflict, "changed");
+  assert.equal(await buffer.settle(), false);
+  assert.equal(file.disk, "an agent's\n");
+});
+
+test("tells when the disk has another text than the editor", async () => {
+  const finish = slowDown();
+  file.change("an agent's\n");
+  const settled = buffer.settle();
+  await finish();
+  // The editor shows it from now on.
+  assert.equal(await settled, false);
+  assert.equal(await buffer.settle(), true);
+
+  file.offline = true;
+  file.change("an agent's, formatted\n");
+  assert.equal(await buffer.settle(), false);
+  assert.equal(await buffer.settle(), false);
+  file.offline = false;
+  buffer.save();
+  await setImmediate();
+  assert.equal(await buffer.settle(), true);
+});

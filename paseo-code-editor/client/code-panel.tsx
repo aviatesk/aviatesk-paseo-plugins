@@ -3,22 +3,26 @@ import {
   useRpc,
   useSubscription,
   useWorkspace,
+  useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { HtmlFrame, type HtmlFrameHandle, Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { fileBase } from "../shared/base";
+import { fileBase, fileInRepository } from "../shared/base";
 import {
   ANALYZED_EXTENSIONS,
   type DiagnosticsOfFile,
   fileDiagnostics,
 } from "../shared/diagnostics";
 import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages";
+import { lookUpSymbol, type SymbolInfo } from "../shared/symbols";
 import { FileBuffer } from "./file-buffer";
 import { hideSeverities, useHiddenSeverities } from "./hidden-severities";
-import { takeLines } from "./line-jump";
+import { openAtLines, takeLines } from "./line-jump";
 import { Notice } from "./notice";
 import { pageHtml } from "./page.gen";
+
+type Question = Extract<MessageFromPage, { type: "look up" }>;
 
 /** Shows the file in the editor's page, saves the edits made there and follows changes on disk. */
 export function CodePanel(props: PluginFilePanelProps) {
@@ -35,7 +39,11 @@ export function CodePanel(props: PluginFilePanelProps) {
   const [found, setFound] = useState<DiagnosticsOfFile | null>(null);
   const hidden = useHiddenSeverities();
   const cwd = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const isOutside = cwd !== null && !file.path.startsWith(`${cwd}/`);
+  const isLocked = useIsForReading(file.path, isOutside);
   const readBase = useRpc(fileBase);
+  const lookUp = useRpc(lookUpSymbol);
   const buffer = useMemo(() => new FileBuffer(file), [file]);
   const { version, modified, conflict, error } = useSyncExternalStore(
     buffer.subscribe,
@@ -65,11 +73,35 @@ export function CodePanel(props: PluginFilePanelProps) {
     else if (message.type === "scrolled") topLine.current = message.topLine;
     else if (message.type === "edited") buffer.edit(message.text, message.version);
     else if (message.type === "hidden") hideSeverities(message.severities);
+    else if (message.type === "look up") void answer(message);
+    else if (message.type === "open") open(message.path, message.line);
     else buffer.save();
+  }
+
+  /** The server only knows what is on disk, so the edits go there first. */
+  async function answer({ id, line, column, code }: Question) {
+    let info: SymbolInfo = { docs: "", definitions: [] };
+    try {
+      if (cwd !== null && (await buffer.settle())) {
+        info = await lookUp({ cwd, path: file.path, line, column, code });
+      }
+    } catch (cause) {
+      console.warn(`Looking up a name in ${file.name} failed: ${cause}`);
+    }
+    post({ type: "looked up", id, info });
+  }
+
+  function open(path: string, line: number) {
+    if (cwd !== null) openAtLines(workspaceLayout, cwd, path, { lineStart: line, lineEnd: line });
   }
 
   useEffect(() => buffer.open(), [buffer]);
   useEffect(() => setModified(modified), [setModified, modified]);
+
+  // Before the text, which could be edited otherwise.
+  useEffect(() => {
+    if (loadedPages > 0) post({ type: "lock", isLocked });
+  }, [loadedPages, isLocked]);
 
   useEffect(() => {
     if (loadedPages === 0 || version === 0) return;
@@ -105,7 +137,9 @@ export function CodePanel(props: PluginFilePanelProps) {
   }, [loadedPages, base]);
 
   useEffect(() => {
-    if (loadedPages > 0 && found) post({ type: "diagnose", found });
+    if (loadedPages === 0 || !found) return;
+    post({ type: "diagnose", found });
+    post({ type: "allow", lookUps: found.canLookUp });
   }, [loadedPages, found]);
 
   useEffect(() => {
@@ -171,6 +205,30 @@ export function CodePanel(props: PluginFilePanelProps) {
       {shown || failure ? null : <Loading />}
     </View>
   );
+}
+
+/**
+ * A file outside the workspace is only there to be read, unless it is in a repository, as another
+ * project of the user is.
+ */
+function useIsForReading(path: string, isOutside: boolean): boolean {
+  const [isInRepository, setIsInRepository] = useState(false);
+  const check = useRpc(fileInRepository);
+  useEffect(() => {
+    if (!isOutside) return;
+    let current = true;
+    check({ path }).then(
+      (answer) => {
+        if (current) setIsInRepository(answer.isInRepository);
+      },
+      (cause) => console.warn(`${path} stays read-only: ${cause}`),
+    );
+    return () => {
+      current = false;
+      setIsInRepository(false);
+    };
+  }, [check, path, isOutside]);
+  return isOutside && !isInRepository;
 }
 
 interface DiagnosticsFeedProps {

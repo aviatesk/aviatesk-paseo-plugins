@@ -25,7 +25,7 @@ import { AddToChat } from "./add-to-chat";
 import { DiagnosticRow, FileRow } from "./diagnostic-row";
 import { applyEvent, countBySeverity, type Files, listRows, type Row } from "./diagnostic-rows";
 import { DiagnosticsHeader, type ListView } from "./diagnostics-header";
-import { leaveLines } from "./line-jump";
+import { openAtLines } from "./line-jump";
 import { Notice } from "./notice";
 
 const ListViewSchema = z.object({ hidden: z.array(z.enum(SEVERITIES)), withCode: z.boolean() });
@@ -81,9 +81,10 @@ function Diagnostics({ workspaceId, tab, theme, cwd }: DiagnosticsProps) {
     ({ path, diagnostic }: Row) => {
       if (diagnostic) {
         const { line, lineEnd } = diagnostic;
-        leaveLines(`${cwd}/${path}`, { lineStart: line, lineEnd });
+        openAtLines(workspaceLayout, cwd, path, { lineStart: line, lineEnd });
+      } else {
+        workspaceLayout.open({ panelId: "paseo/file", params: { path } });
       }
-      workspaceLayout.open({ panelId: "paseo/file", params: { path } });
     },
     [workspaceLayout, cwd],
   );

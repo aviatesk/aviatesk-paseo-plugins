@@ -76,6 +76,8 @@ const DiagnosticsOfFileSchema = z.object({
   diagnostics: z.array(DiagnosticSchema),
   /** What the file was then, which tells the places when it has changed since. */
   text: z.string(),
+  /** The language server can be asked about the names in the file. See `lookUpSymbol`. */
+  canLookUp: z.boolean(),
 });
 
 export type Severity = (typeof SEVERITIES)[number];
@@ -84,6 +86,7 @@ export type Diagnostic = z.infer<typeof DiagnosticSchema>;
 export type Status = z.infer<typeof StatusSchema>;
 export type DiagnosticsEvent = z.infer<typeof DiagnosticsEventSchema>;
 export type DiagnosticsOfFile = z.infer<typeof DiagnosticsOfFileSchema>;
+export type DiagnosticsInText = Pick<DiagnosticsOfFile, "diagnostics" | "text">;
 
 /** Runs the language server for the folder as long as someone listens, and some time longer. */
 export const projectDiagnostics = defineSubscription({
