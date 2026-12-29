@@ -1,0 +1,6 @@
+{
+  "id": "explorer-tabs",
+  "name": "Explorer tabs",
+  "description": "Switches the tabs of the Explorer with the keyboard",
+  "requirements": { "paseo": ">=0.22.4" }
+}

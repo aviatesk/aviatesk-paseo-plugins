@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # worktree-placement has neither dependencies nor tests.
+        # explorer-tabs and worktree-placement have neither dependencies nor tests.
         plugin: [paseo-code-editor, git-history]
     defaults:
       run:
