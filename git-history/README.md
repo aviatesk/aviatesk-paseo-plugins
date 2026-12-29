@@ -28,7 +28,7 @@ paseo plugin install git:aviatesk/aviatesk-paseo-plugins:git-history
 paseo plugin ls   # git-history should be "running"
 ```
 
-To open the tab, choose "History" from the `+` at the top of the Explorer. Each workspace remembers it.
+To open the tab, press `Ctrl+Alt+G`, choose "Show history" in the Command Center, or choose "History" from the `+` at the top of the Explorer. Each workspace remembers it. To change the keys, go to Settings → Shortcuts.
 
 ## Limits
 
