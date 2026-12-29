@@ -30,6 +30,15 @@ const contribute: PluginClientContribution = (client) => {
     client.addAttachmentSource(diagnosticsSource(client)),
     client.addNewWorkspaceItem({ id: "new-workspace", Component: NewWorkspaceItem }),
     client.addComposerItem({ id: "new-chat", Component: NewChatItem }),
+    client.addAction({
+      id: "diagnostics",
+      title: "Show diagnostics",
+      icon: "ListChecks",
+      context: "workspace",
+      run: ({ workspaceLayout }) => void workspaceLayout.open({ panelId: "diagnostics" }),
+    }),
+    client.addKeybinding({ action: "diagnostics", combo: "Ctrl+Alt+D" }),
+    client.addCommandCenterItem({ id: "diagnostics", action: "diagnostics", keywords: ["lsp"] }),
     client.addCommandCenterItem({
       id: "restart-server",
       title: "Restart language server",
