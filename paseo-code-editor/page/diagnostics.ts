@@ -19,7 +19,7 @@ import {
   type Tooltip,
   tooltips,
 } from "@codemirror/view";
-import type { DiagnosticsOfFile } from "../shared/diagnostics";
+import type { DiagnosticsOfFile, Severity } from "../shared/diagnostics";
 import { type Findings, findingsOf, type Place, placesIn } from "./places";
 import { isJump, reveal, startOnScreen } from "./reveal";
 
@@ -28,31 +28,61 @@ const FINGER_WIDTH = 14;
 
 interface Diagnostics {
   findings: Findings;
+  hidden: Severity[];
   places: readonly Place[];
+  /** The places that are not of a hidden kind. */
+  shown: readonly Place[];
   marks: DecorationSet;
 }
 
 /** Replaces the diagnostics. */
 export const setDiagnostics = StateEffect.define<DiagnosticsOfFile>();
 
+/** Replaces the kinds of diagnostics that are left out. */
+export const setHidden = StateEffect.define<Severity[]>();
+
 const diagnosticsField = StateField.define<Diagnostics>({
-  create: () => ({ findings: { text: "", places: [] }, places: [], marks: Decoration.none }),
+  create: () => ({
+    findings: { text: "", places: [] },
+    hidden: [],
+    places: [],
+    shown: [],
+    marks: Decoration.none,
+  }),
   update(diagnostics, { effects, docChanged, newDoc }) {
-    let { findings } = diagnostics;
+    let { findings, hidden } = diagnostics;
     for (const effect of effects) {
       if (effect.is(setDiagnostics)) findings = findingsOf(effect.value);
+      else if (effect.is(setHidden)) hidden = effect.value;
     }
-    if (findings === diagnostics.findings && !docChanged) return diagnostics;
+    const isSame = findings === diagnostics.findings && hidden === diagnostics.hidden;
+    if (isSame && !docChanged) return diagnostics;
     const places = placesIn(newDoc, findings);
-    const marks = places.flatMap((place) => marksFor(newDoc, place));
-    return { findings, places, marks: Decoration.set(marks, true) };
+    const shown = places.filter(({ diagnostic }) => !hidden.includes(diagnostic.severity));
+    const marks = shown.flatMap((place) => marksFor(newDoc, place));
+    return { findings, hidden, places, shown, marks: Decoration.set(marks, true) };
   },
   provide: (field) => EditorView.decorations.from(field, ({ marks }) => marks),
 });
 
-/** A new list whenever the diagnostics change, or the text that has some. */
+/**
+ * All of them, those of hidden kinds included. A new list whenever the diagnostics or the hidden
+ * kinds change, or the text that has some.
+ */
 export function diagnosticsIn(state: EditorState): readonly Place[] {
   return state.field(diagnosticsField).places;
+}
+
+export function hiddenIn(state: EditorState): Severity[] {
+  return state.field(diagnosticsField).hidden;
+}
+
+/** Shows or hides a kind of diagnostics. */
+export function toggleSeverity(view: EditorView, severity: Severity) {
+  const hidden = hiddenIn(view.state);
+  const others = hidden.filter((each) => each !== severity);
+  const isHidden = others.length < hidden.length;
+  view.dispatch({ effects: setHidden.of(isHidden ? others : [...hidden, severity]) });
 }
 
 /** One for each line, without its indentation. */
@@ -71,9 +101,9 @@ interface Messages extends Tooltip {
   places: readonly Place[];
 }
 
-/** The diagnostics of the text between the two positions. */
+/** What is shown about the text between the two positions. */
 function placesBetween(state: EditorState, from: number, to: number): Place[] {
-  return diagnosticsIn(state).filter((place) => place.from < to && place.to > from);
+  return state.field(diagnosticsField).shown.filter((place) => place.from < to && place.to > from);
 }
 
 /**
@@ -114,7 +144,7 @@ function messageList(places: Place[]): HTMLElement {
 /** The messages on screen can be about something else then. */
 function isOutdatedBy(transaction: Transaction): boolean {
   if (transaction.docChanged || isJump(transaction)) return true;
-  return transaction.effects.some((effect) => effect.is(setDiagnostics));
+  return transaction.effects.some((effect) => effect.is(setDiagnostics) || effect.is(setHidden));
 }
 
 const setOpened = StateEffect.define<Messages | null>();
@@ -129,18 +159,24 @@ const openedMessages = StateField.define<Messages | null>({
   provide: (field) => showTooltip.from(field),
 });
 
-/** Leaves out the places whose messages are open and have not been scrolled away. */
-function withoutMessages(view: EditorView, places: Place[]): Place[] {
-  const opened = view.state.field(openedMessages);
-  // CodeMirror moves messages far above the page while their place is off the screen.
-  const isOnScreen = opened && getTooltip(view, opened)!.dom.getBoundingClientRect().bottom > 0;
-  return isOnScreen ? places.filter((place) => !opened.places.includes(place)) : places;
+/** Leaves out the places whose messages are open. */
+function withoutMessages(state: EditorState, places: Place[]): Place[] {
+  const opened = state.field(openedMessages)?.places ?? [];
+  return places.filter((place) => !opened.includes(place));
 }
 
 function closeMessages(view: EditorView): boolean {
   if (!view.state.field(openedMessages)) return false;
   view.dispatch({ effects: setOpened.of(null) });
   return true;
+}
+
+/** Nobody sees these, though they would come back with their place. */
+function closeScrolledAway(view: EditorView) {
+  const opened = view.state.field(openedMessages);
+  // CodeMirror moves messages far above the page while their place is off the screen.
+  const box = opened && getTooltip(view, opened)?.dom.getBoundingClientRect();
+  if (box && box.bottom <= 0) closeMessages(view);
 }
 
 /** Goes to the next diagnostic, and from the last one to the first. */
@@ -164,7 +200,7 @@ function goToDiagnostic(
   choose: (places: Place[], start: number) => Place | undefined,
 ): boolean {
   const { state } = view;
-  const places = [...diagnosticsIn(state)].sort((a, b) => a.from - b.from);
+  const places = [...state.field(diagnosticsField).shown].sort((a, b) => a.from - b.from);
   const place = choose(places, startOnScreen(view));
   if (place) {
     const { from } = place;
@@ -182,11 +218,12 @@ function goToDiagnostic(
  * the same place goes on to edit the text, and one elsewhere only closes the messages.
  */
 function tap(event: MouseEvent, view: EditorView): boolean {
+  closeScrolledAway(view);
   const { state } = view;
   const range = textUnder(view, event.clientX, event.clientY);
   const places = range ? placesBetween(state, ...range) : [];
   if (places.length === 0 && !state.field(openedMessages)) return false;
-  const isSecond = places.length > 0 && withoutMessages(view, places).length === 0;
+  const isSecond = places.length > 0 && withoutMessages(state, places).length === 0;
   const messages =
     range && !isSecond ? messagesAt(state, startOfRow(view, range[0]), places) : null;
   view.dispatch({ effects: setOpened.of(messages) });
@@ -226,9 +263,11 @@ export function diagnostics(): Extension {
       ? [
           hoverTooltip(
             (view, position, side) => {
+              closeScrolledAway(view);
+              const { state } = view;
               const from = side < 0 ? position - 1 : position;
-              const places = withoutMessages(view, placesBetween(view.state, from, from + 1));
-              return messagesAt(view.state, startOfRow(view, from), places);
+              const places = withoutMessages(state, placesBetween(state, from, from + 1));
+              return messagesAt(state, startOfRow(view, from), places);
             },
             { hideOn: isOutdatedBy },
           ),

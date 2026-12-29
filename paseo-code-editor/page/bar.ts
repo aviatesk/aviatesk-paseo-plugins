@@ -11,7 +11,13 @@ import {
 } from "@codemirror/view";
 import type { Severity } from "../shared/diagnostics";
 import { changesIn, nextChange, previousChange } from "./changes";
-import { diagnosticsIn, nextDiagnostic, previousDiagnostic } from "./diagnostics";
+import {
+  diagnosticsIn,
+  hiddenIn,
+  nextDiagnostic,
+  previousDiagnostic,
+  toggleSeverity,
+} from "./diagnostics";
 import type { LineChange } from "./line-changes";
 import { goToLines, startOnScreen } from "./reveal";
 import { currentMatch, nextMatch, previousMatch, search, searchResults } from "./search";
@@ -93,12 +99,20 @@ function positionContent(view: EditorView, open: (mode: Mode) => void): Content 
   const position = label("cm-bar-label cm-bar-position");
   position.append(line, " ", lines);
 
-  const found = label("cm-bar-label cm-bar-counts");
-  const forDiagnostics = group(
-    found,
+  const kinds = severityIcons.map(([severity, icon]) => {
+    const toggle = button("", icon, () => toggleSeverity(view, severity));
+    toggle.className = `cm-bar-count cm-bar-${severity}`;
+    const count = label("");
+    toggle.append(count);
+    return { severity, toggle, count };
+  });
+  const found = label("cm-bar-counts");
+  found.append(...kinds.map(({ toggle }) => toggle));
+  const jumps = [
     button("Previous diagnostic", icons.previousDiagnostic, () => previousDiagnostic(view)),
     button("Next diagnostic", icons.nextDiagnostic, () => nextDiagnostic(view)),
-  );
+  ];
+  const forDiagnostics = group(found, ...jumps);
 
   const added = label("cm-bar-added");
   const deleted = label("cm-bar-deleted");
@@ -117,15 +131,16 @@ function positionContent(view: EditorView, open: (mode: Mode) => void): Content 
   }
   function showDiagnostics() {
     const places = diagnosticsIn(view.state);
-    const counts = Object.entries(severityIcons).map(([severity, icon]) => {
-      const count = places.filter(({ diagnostic }) => diagnostic.severity === severity).length;
-      const element = label(`cm-bar-count cm-bar-${severity}`);
-      element.title = `${severity}: ${count}`;
-      element.innerHTML = svg(icon);
-      element.append(shorten(count));
-      return count > 0 ? element : "";
-    });
-    found.replaceChildren(...counts);
+    const hidden = hiddenIn(view.state);
+    for (const { severity, toggle, count } of kinds) {
+      const total = places.filter(({ diagnostic }) => diagnostic.severity === severity).length;
+      toggle.title = toggle.ariaLabel = `${severity}: ${total}`;
+      toggle.ariaPressed = `${!hidden.includes(severity)}`;
+      toggle.hidden = total === 0;
+      count.textContent = shorten(total);
+    }
+    const isEmpty = places.every(({ diagnostic }) => hidden.includes(diagnostic.severity));
+    for (const jump of jumps) jump.disabled = isEmpty;
     forDiagnostics.hidden = places.length === 0;
   }
   function showChanges() {
@@ -296,10 +311,15 @@ const icons = {
 };
 
 /** The same as in the "Diagnostics" tab, the worst first. */
-const severityIcons: Record<Severity, string> = {
-  error: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M15 9l-6 6M9 9l6 6",
-  warning:
+const severityIcons: [Severity, string][] = [
+  ["error", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M15 9l-6 6M9 9l6 6"],
+  [
+    "warning",
     "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
-  info: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 16v-4M12 8h.01",
-  hint: "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4",
-};
+  ],
+  ["info", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 16v-4M12 8h.01"],
+  [
+    "hint",
+    "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4",
+  ],
+];

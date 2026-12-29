@@ -15,6 +15,7 @@ import {
 } from "../shared/diagnostics";
 import type { MessageFromPage, MessageToPage, PageTheme } from "../shared/messages";
 import { FileBuffer } from "./file-buffer";
+import { hideSeverities, useHiddenSeverities } from "./hidden-severities";
 import { takeLines } from "./line-jump";
 import { Notice } from "./notice";
 import { pageHtml } from "./page.gen";
@@ -32,6 +33,7 @@ export function CodePanel(props: PluginFilePanelProps) {
   const [base, setBase] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
   const [found, setFound] = useState<DiagnosticsOfFile | null>(null);
+  const hidden = useHiddenSeverities();
   const cwd = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const readBase = useRpc(fileBase);
   const buffer = useMemo(() => new FileBuffer(file), [file]);
@@ -62,6 +64,7 @@ export function CodePanel(props: PluginFilePanelProps) {
     else if (message.type === "shown") setShown(true);
     else if (message.type === "scrolled") topLine.current = message.topLine;
     else if (message.type === "edited") buffer.edit(message.text, message.version);
+    else if (message.type === "hidden") hideSeverities(message.severities);
     else buffer.save();
   }
 
@@ -104,6 +107,10 @@ export function CodePanel(props: PluginFilePanelProps) {
   useEffect(() => {
     if (loadedPages > 0 && found) post({ type: "diagnose", found });
   }, [loadedPages, found]);
+
+  useEffect(() => {
+    if (loadedPages > 0) post({ type: "hide", severities: hidden });
+  }, [loadedPages, hidden]);
 
   useEffect(() => post({ type: "restyle", theme: pageTheme }), [pageTheme]);
 

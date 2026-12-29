@@ -1,5 +1,5 @@
 /** Messages between the panel, which runs in the app, and the editor's page in its HtmlFrame. */
-import type { DiagnosticsOfFile } from "./diagnostics";
+import type { DiagnosticsOfFile, Severity } from "./diagnostics";
 
 export interface PageTheme {
   background: string;
@@ -28,6 +28,8 @@ export type MessageToPage =
   /** The text to mark changes against. Null marks none. */
   | { type: "compare"; base: string | null }
   | { type: "diagnose"; found: DiagnosticsOfFile }
+  /** The kinds of diagnostics to leave out. */
+  | { type: "hide"; severities: Severity[] }
   | { type: "restyle"; theme: PageTheme }
   | { type: "reveal"; lineStart: number; lineEnd: number };
 
@@ -39,4 +41,6 @@ export type MessageFromPage =
   /** The whole text after an edit, and the version that was edited. */
   | { type: "edited"; text: string; version: number }
   /** The user is done with an edit. */
-  | { type: "save" };
+  | { type: "save" }
+  /** The user has shown or hidden a kind of diagnostics. These are all that are hidden now. */
+  | { type: "hidden"; severities: Severity[] };

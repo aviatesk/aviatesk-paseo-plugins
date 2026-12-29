@@ -133,19 +133,24 @@ export function editorTheme(theme: PageTheme): Extension {
           display: "flex",
           flexWrap: "wrap",
           minWidth: 0,
-          height: "1.4em",
-          overflow: "hidden",
+          // The focus could scroll to what is out of sight otherwise, and leave it there.
+          overflow: "clip",
         },
-        ".cm-bar-position": { flex: "1 1000 auto", columnGap: "0.3em" },
+        ".cm-bar-position": { flex: "1 1000 auto", height: "1.4em", columnGap: "0.3em" },
         // Without anything before it, the line would stay, cut off.
         ".cm-bar-position::before": { content: "''", height: "1.4em", marginRight: "-0.3em" },
-        ".cm-bar-counts": { flex: "0 1 auto", columnGap: "8px" },
+        // What the counts leave free goes to the left, away from their buttons.
+        ".cm-bar-counts": {
+          flex: "0 1 auto",
+          justifyContent: "flex-end",
+          height: "100%",
+          padding: "0 4px",
+        },
         // Goes before a count does when a fraction of a pixel is missing.
         ".cm-bar-counts::after": { content: "''", width: "1px" },
-        ".cm-bar-count": { display: "flex", alignItems: "center", gap: "3px" },
         ".cm-bar-group": { display: "contents" },
-        ".cm-bar-group[hidden]": { display: "none" },
-        ".cm-bar-group:not([hidden]) + .cm-bar-group::before": {
+        ".cm-bar [hidden]": { display: "none" },
+        ".cm-bar-group::after": {
           content: "''",
           flex: "none",
           width: "1px",
@@ -187,6 +192,17 @@ export function editorTheme(theme: PageTheme): Extension {
           touchAction: "manipulation",
         },
         ".cm-bar .cm-bar-group button": { flexShrink: 1000000, minWidth: "32px" },
+        ".cm-bar button:disabled, .cm-bar button[aria-pressed=false]": { opacity: 0.35 },
+        ".cm-bar .cm-bar-group .cm-bar-count": {
+          flexShrink: 0,
+          gap: "3px",
+          width: "auto",
+          minWidth: 0,
+          padding: "0 4px",
+          font: "inherit",
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: 1.4,
+        },
         ".cm-bar svg": { width: "18px", height: "18px", strokeWidth: 1.75 },
         ".cm-bar .cm-bar-count svg": { width: "14px", height: "14px" },
         // The sizes of Paseo's own toolbars where there is a mouse.
