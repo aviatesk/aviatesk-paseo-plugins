@@ -84,9 +84,12 @@ paseo plugin install "$PWD"
 
 ```sh
 npm test            # saving, conflicts, highlighting, changes and diagnostics
+npm run test:page   # the editor in a browser, as on the phone and on a desktop; also builds
 npm run typecheck   # also builds
 paseo plugin reload paseo-code-editor
 ```
+
+The tests in `browser-tests/` open the editor's page alone, without a Paseo. Their browser has to be downloaded once: `npx playwright-core install chromium-headless-shell`. They do not cover what only the phone has, such as its keyboard.
 
 - To open more kinds of files, add a row to the table in `page/languages.ts`.
 - Another language server takes a row like `jetls` in `server/lsp/julia.ts`, and the files to open so that it analyzes the project.

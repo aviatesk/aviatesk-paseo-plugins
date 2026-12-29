@@ -13,8 +13,9 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "npm run build && tsc && tsc -p page",
-    "test": "node --test"
+    "typecheck": "npm run build && tsc && tsc -p page && tsc -p browser-tests",
+    "test": "node --test",
+    "test:page": "npm run build && node --test \"browser-tests/*.browser.ts\""
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -36,6 +37,7 @@
     "@types/node": "^20.9.0",
     "@types/react": "~19.2.0",
     "esbuild": "^0.28.2",
+    "playwright-core": "1.62.1",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
